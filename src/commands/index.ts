@@ -15,7 +15,7 @@ import { ShowDiagnosticsCommand } from './show-diagnostics';
 import { TestVideoContextCommand } from './test-video-context';
 import { AskAboutVideoCommand } from './ask-about-video';
 import type { ConfigurationManager } from '../config';
-import type { KimiChatProvider } from '../provider';
+import type { KimiChatProvider } from '../provider-class';
 import type { UsageTracker } from '../usage';
 import type { KimiUsageClient } from '../usage-client';
 

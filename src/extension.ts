@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { ConfigurationManager } from './config';
 import { ModelRegistry } from './model-registry';
-import { KimiChatProvider } from './provider';
+import { KimiChatProvider } from './provider-class';
 import { UsageTracker } from './usage';
 import { KimiUsageClient } from './usage-client';
 import { registerAllCommands } from './commands';

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { BaseCommand } from './base';
 import type { ConfigurationManager } from '../config';
-import type { KimiChatProvider } from '../provider';
+import type { KimiChatProvider } from '../provider-class';
 
 /**
  * Command: "Kimi Copilot: Clear API Key"

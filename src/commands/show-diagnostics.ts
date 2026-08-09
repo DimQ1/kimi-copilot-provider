@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { BaseCommand } from './base';
-import type { KimiChatProvider } from '../provider';
+import type { KimiChatProvider } from '../provider-class';
 
 export class ShowDiagnosticsCommand extends BaseCommand {
     readonly id = 'kimi-copilot.showDiagnostics';
