@@ -26,7 +26,7 @@ export {
     parseRetryAfterMs,
     parseRetryAfterMs as parseRetryAfterHeader,
     computeBackoffDelayMs,
-} from './api-client';
+} from './retry-policy';
 
 export {
     convertMessages,
