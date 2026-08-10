@@ -37,12 +37,37 @@ K3 uses `kimi-k3`, up to 1M context, `max_completion_tokens`, and `reasoning_eff
 
 ```
 src/
-├── config.ts      # ConfigurationManager: settings + SecretStorage API key
-├── extension.ts   # activate(): registers provider and commands
-├── models.ts      # Model registry + LanguageModelChatInformation mapping
-├── provider.ts    # KimiChatProvider implements LanguageModelChatProvider
-└── types.ts       # Shared API and model types
+├── api-client.ts          # KimiApiClient facade: request/response orchestration
+├── api-errors.ts          # Pure API error classifiers
+├── config.ts              # ConfigurationManager: settings + SecretStorage API key
+├── extension.ts           # activate(): registers provider and commands
+├── model-registry.ts      # Runtime model catalog state
+├── models.ts              # Model definitions + LanguageModelChatInformation mapping
+├── provider-class.ts      # Thin KimiChatProvider facade for the VS Code API
+├── provider-helpers.ts    # VS Code message/image conversion helpers
+├── reasoning-effort.ts    # Reasoning-effort resolution policy
+├── response-streaming.ts  # Pure streaming/non-streaming response handlers
+├── retry-policy.ts        # Retry-After parsing and exponential backoff
+├── thinking-parts.ts      # Native thinking-part and text-fallback helpers
+├── tool-selection.ts      # Tool conversion, limits, and dynamic selection
+├── types.ts               # Shared API and model types
+└── test/                  # Focused domain suites (provider-*.test.ts)
 ```
+
+The provider facade delegates message conversion, tool selection, reasoning
+configuration, response streaming, and retry policy to the dedicated modules.
+Keep those modules pure where possible so their behavior remains independently
+testable and the TypeScript language server does not need to parse one large
+provider implementation for every edit.
+
+The VS Code test runner discovers compiled tests with `**/*.test.js`. The
+provider tests are split by domain into `provider-messages.test.ts`,
+`provider-tools.test.ts`, `provider-streaming.test.ts`,
+`provider-models.test.ts`, and `provider-retry.test.ts`.
+
+`.vscode/settings.json` excludes `.vscode-test`, `node_modules`, and compiled
+output from search, file watching, and the explorer. Keep those exclusions in
+place: the downloaded VS Code test runtimes can occupy multiple gigabytes.
 
 Provider implements 3 mandatory methods of `LanguageModelChatProvider<T>`:
 1. **`provideLanguageModelChatInformation`** — returns `LanguageModelChatInformation[]` (model metadata)
