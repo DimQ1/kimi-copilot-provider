@@ -8,24 +8,24 @@ import { fetchKimiModels } from './models-client';
 import { KimiRequestBuilder } from './request-builder';
 import { getRequestPolicy, detectRequestPolicy } from './request-policy';
 import { transliterateMessages } from './transliterate';
-import { UsageTracker, hasUsage } from './usage';
+import { UsageTracker } from './usage';
 import { ModelRegistry } from './model-registry';
 import { ReasoningKeyDialect } from './reasoning-key';
 import { normalizeToolCallIds } from './tool-call-id';
 import type { KimiMessage, KimiRequest, KimiTool } from './types';
-import { StreamingToolCallAccumulator } from './streaming-tool-call';
-import { StreamingUsageAccumulator } from './streaming-usage';
+import {
+    completeOpenAIResponse,
+    streamOpenAIResponse,
+    type StreamOutcome,
+} from './response-streaming';
 import {
     buildPartialContinuationMessage,
     convertMessages,
     convertTools,
     extractTextContent,
-    formatThinkingAsText,
-    parseToolCallArguments,
     resolveReasoningEffortFromOptions,
     selectDynamicTools,
     stripImagesToMarkers,
-    tryReportThinkingPart,
 } from './provider-helpers';
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -33,15 +33,8 @@ import {
 // ═══════════════════════════════════════════════════════════════════════
 
 const DEFAULT_MODELS_ENDPOINT = 'https://api.kimi.com/coding/v1/models';
-/** Keep fallback response state bounded when the proposed thinking API is unavailable. */
-const MAX_FALLBACK_REASONING_BUFFER_CHARS = 8192;
-/** Defensive cap for a malformed or unbounded streaming tool-call fragment. */
-export const MAX_STREAM_TOOL_CALLS = 128;
-export const MAX_STREAM_TOOL_NAME_CHARS = 1024;
-export const MAX_STREAM_TOOL_ARGUMENT_CHARS = 256 * 1024;
-export const MAX_STREAM_TOOL_ARGUMENT_TOTAL_CHARS = 1024 * 1024;
-// Tool-size and dynamic-tool-selection limits live in provider-helpers.ts
-// (single source of truth) and are re-exported via the provider.ts barrel.
+// Streaming tool-call caps live in streaming-tool-call.ts (single source of
+// truth); the provider.ts barrel re-exports them from there.
 export const MAX_NON_STREAMING_OUTPUT_TOKENS = 65_536;
 const MAX_RETAINED_DIAGNOSTIC_CHARS = 4096;
 
@@ -809,283 +802,4 @@ function truncateRetainedText(value: string): string {
 function formatErrorForLog(error: unknown): string {
     const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     return truncateRetainedText(message);
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// Non-streaming response (OpenAI SDK)
-// ═══════════════════════════════════════════════════════════════════════
-
-interface StreamTiming {
-    /** Wall-clock ms from function entry to first chunk (TTFT). */
-    ttftMs: number;
-    /** Wall-clock ms from first chunk to stream end. */
-    streamDurationMs: number;
-    /** Total number of chunks received. */
-    chunkCount: number;
-}
-
-/** Result of one streamed attempt, including the accumulated reply state. */
-interface StreamOutcome extends StreamTiming {
-    /** finish_reason of the last chunk ('length' when the budget ran out). */
-    finishReason: string | null;
-    /** All visible text content streamed in this attempt. */
-    content: string;
-    /** All reasoning/thinking content streamed in this attempt. */
-    reasoningContent: string;
-    /** Whether any tool-call deltas were observed (never auto-continued). */
-    hadToolCalls: boolean;
-}
-
-async function completeOpenAIResponse(
-    completion: OpenAI.Chat.Completions.ChatCompletion,
-    progress: vscode.Progress<vscode.LanguageModelResponsePart>,
-    outputChannel: vscode.LogOutputChannel,
-    usageTracker: UsageTracker,
-    reasoningDialect: ReasoningKeyDialect,
-): Promise<void> {
-    if (completion.usage) {
-        const usage = {
-            prompt_tokens: completion.usage.prompt_tokens ?? 0,
-            completion_tokens: completion.usage.completion_tokens ?? 0,
-            total_tokens: completion.usage.total_tokens ?? 0,
-            cached_tokens: (completion.usage.prompt_tokens_details as { cached_tokens?: number } | null | undefined)?.cached_tokens,
-        };
-        if (hasUsage(usage)) {
-            usageTracker.recordUsage(usage);
-            reportCopilotContextUsage(progress, usage);
-        }
-    }
-
-    const message = completion.choices[0]?.message;
-    if (!message) {
-        outputChannel.warn('Empty response from Kimi API');
-        return;
-    }
-
-    // Reasoning / thinking content — use dialect-aware detection across all known keys
-    const rawMsg = message as unknown as Record<string, unknown>;
-    const reasoningText = reasoningDialect.observe(rawMsg);
-    if (reasoningText) {
-        outputChannel.debug(`Reasoning in non-streaming response (${reasoningText.length} chars, key: ${reasoningDialect.outboundKey()})`);
-        const reported = tryReportThinkingPart(progress, reasoningText);
-        if (!reported) {
-            outputChannel.debug('LanguageModelThinkingPart unavailable, using text fallback for reasoning');
-            progress.report(new vscode.LanguageModelTextPart(formatThinkingAsText(reasoningText)));
-        }
-    }
-
-    if (message.content) {
-        progress.report(new vscode.LanguageModelTextPart(message.content));
-    }
-
-    if (message.tool_calls) {
-        for (const call of message.tool_calls) {
-            if (call.type !== 'function') continue;
-            const parsed = parseToolCallArguments(call.function.arguments);
-            if (!parsed.valid) {
-                throw new vscode.LanguageModelError(
-                    `Kimi returned invalid arguments for tool call "${call.id}": ${parsed.reason}`,
-                );
-            }
-            progress.report(
-                new vscode.LanguageModelToolCallPart(
-                    call.id,
-                    call.function.name,
-                    parsed.input,
-                ),
-            );
-        }
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// Streaming response (OpenAI SDK) with dialect-aware reasoning detection
-// ═══════════════════════════════════════════════════════════════════════
-
-async function streamOpenAIResponse(
-    stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>,
-    progress: vscode.Progress<vscode.LanguageModelResponsePart>,
-    token: vscode.CancellationToken,
-    outputChannel: vscode.LogOutputChannel,
-    usageTracker: UsageTracker,
-    reasoningDialect: ReasoningKeyDialect,
-    signal: AbortSignal,
-): Promise<StreamOutcome> {
-    const streamStart = Date.now();
-    let firstChunkAt: number | undefined;
-    let chunkCount = 0;
-    let finishReason: string | null = null;
-    let accumulatedContent = '';
-    let accumulatedReasoning = '';
-    let hadToolCalls = false;
-    const usageAccumulator = new StreamingUsageAccumulator();
-
-    const pendingToolCalls = new StreamingToolCallAccumulator(outputChannel);
-
-    // Fallback reasoning buffer — used when LanguageModelThinkingPart is unavailable.
-    let fallbackReasoningBuffer: string | undefined;
-    let thinkingPartAvailable: boolean | undefined;
-
-    const emitPendingToolCalls = (): void => {
-        for (const call of pendingToolCalls.drain()) {
-            if (call.id && call.name) {
-                const parsed = parseToolCallArguments(call.args);
-                if (!parsed.valid) {
-                    outputChannel.warn(
-                        `Could not parse arguments for streaming tool call "${call.id}"${call.truncated ? ' after truncation' : ''}: ${parsed.reason}`,
-                    );
-                    throw new vscode.LanguageModelError(
-                        `Kimi returned invalid arguments for tool call "${call.id}"${call.truncated ? ' because the response exceeded the provider buffer limit' : ''}: ${parsed.reason}`,
-                    );
-                }
-                progress.report(
-                    new vscode.LanguageModelToolCallPart(
-                        call.id,
-                        call.name,
-                        parsed.input,
-                    ),
-                );
-            }
-        }
-    };
-
-    const flushFallbackReasoning = (): void => {
-        if (fallbackReasoningBuffer && fallbackReasoningBuffer.length > 0) {
-            outputChannel.debug(`Flushing accumulated reasoning (${fallbackReasoningBuffer.length} chars) as text fallback`);
-            progress.report(new vscode.LanguageModelTextPart(formatThinkingAsText(fallbackReasoningBuffer)));
-            fallbackReasoningBuffer = undefined;
-        }
-    };
-
-    const handleReasoningDelta = (text: string): void => {
-        accumulatedReasoning += text;
-        if (thinkingPartAvailable === undefined) {
-            const success = tryReportThinkingPart(progress, text);
-            thinkingPartAvailable = success;
-            if (success) return;
-        }
-        if (thinkingPartAvailable) {
-            tryReportThinkingPart(progress, text);
-        } else {
-            fallbackReasoningBuffer = (fallbackReasoningBuffer ?? '') + text;
-            if (fallbackReasoningBuffer.length >= MAX_FALLBACK_REASONING_BUFFER_CHARS) {
-                flushFallbackReasoning();
-            }
-        }
-    };
-
-    try {
-        for await (const chunk of stream) {
-            if (token.isCancellationRequested) break;
-
-            chunkCount++;
-            if (firstChunkAt === undefined) {
-                firstChunkAt = Date.now();
-            }
-
-            // Extract usage from chunk (Kimi may place it in choices[0].usage too)
-            const rawChunk = chunk as unknown as Record<string, unknown>;
-            usageAccumulator.observe(rawChunk);
-
-            const choice = chunk.choices[0];
-            if (!choice) continue;
-
-            const delta = choice.delta as Record<string, unknown>;
-
-            // Reasoning / thinking content — dialect-aware detection across all known keys
-            const reasoningText = reasoningDialect.observe(delta);
-            if (reasoningText) {
-                handleReasoningDelta(reasoningText);
-            }
-
-            // Text content
-            if (typeof delta['content'] === 'string' && (delta['content'] as string).length > 0) {
-                if (fallbackReasoningBuffer) flushFallbackReasoning();
-                if (thinkingPartAvailable === undefined) thinkingPartAvailable = false;
-                const contentDelta = delta['content'] as string;
-                accumulatedContent += contentDelta;
-                progress.report(new vscode.LanguageModelTextPart(contentDelta));
-            }
-
-            // Tool calls
-            const toolCalls = delta['tool_calls'] as Array<{
-                index: number;
-                id?: string;
-                type?: string;
-                function?: { name?: string; arguments?: string };
-            }> | undefined;
-
-            if (toolCalls) {
-                hadToolCalls = true;
-                for (const tc of toolCalls) {
-                    pendingToolCalls.append(tc);
-                }
-            }
-
-            // Emit completed tool calls on finish
-            if (choice.finish_reason) {
-                finishReason = choice.finish_reason;
-                if (fallbackReasoningBuffer) flushFallbackReasoning();
-                emitPendingToolCalls();
-            }
-        }
-    } catch (err) {
-        if (err instanceof OpenAI.APIError) {
-            throw err; // Let the caller's error handler deal with it
-        }
-        throw err;
-    }
-
-    if (signal.aborted && !token.isCancellationRequested) {
-        throw new vscode.LanguageModelError(
-            'Kimi API stream timed out before a complete response was received. Increase "kimiCopilot.timeout" and retry.',
-        );
-    }
-
-    // Stream ended — flush any remaining state
-    if (fallbackReasoningBuffer) flushFallbackReasoning();
-    emitPendingToolCalls();
-    const usage = usageAccumulator.drain();
-    if (usage) {
-        usageTracker.recordUsage(usage);
-        reportCopilotContextUsage(progress, usage);
-    }
-
-    const streamEnd = Date.now();
-    return {
-        ttftMs: firstChunkAt !== undefined ? firstChunkAt - streamStart : streamEnd - streamStart,
-        streamDurationMs: firstChunkAt !== undefined ? streamEnd - firstChunkAt : 0,
-        chunkCount,
-        finishReason,
-        content: accumulatedContent,
-        reasoningContent: accumulatedReasoning,
-        hadToolCalls,
-    };
-}
-
-const COPILOT_USAGE_DATA_PART_MIME = 'usage';
-
-function reportCopilotContextUsage(
-    progress: vscode.Progress<vscode.LanguageModelResponsePart>,
-    usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cached_tokens?: number },
-): void {
-    const data = {
-        prompt_tokens: usage.prompt_tokens ?? 0,
-        completion_tokens: usage.completion_tokens ?? 0,
-        total_tokens: usage.total_tokens ?? 0,
-        prompt_tokens_details: {
-            cached_tokens: usage.cached_tokens ?? 0,
-        },
-    };
-
-    try {
-        progress.report(
-            new vscode.LanguageModelDataPart(
-                new TextEncoder().encode(JSON.stringify(data)),
-                COPILOT_USAGE_DATA_PART_MIME,
-            ),
-        );
-    } catch {
-        // Best-effort: Copilot Chat may not consume this mime type in all versions.
-    }
 }

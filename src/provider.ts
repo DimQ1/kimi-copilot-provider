@@ -2,6 +2,7 @@
 // The actual implementation has been split into:
 //   - provider-class.ts    (KimiChatProvider)
 //   - provider-helpers.ts  (exported helper functions)
+//   - response-streaming.ts (stream/complete OpenAI responses)
 //   - streaming-tool-call.ts (StreamingToolCallAccumulator)
 //   - streaming-usage.ts   (StreamingUsageAccumulator)
 //
@@ -9,6 +10,13 @@
 // to avoid pulling in unnecessary transitive dependencies.
 
 export { KimiChatProvider } from './provider-class';
+
+export {
+    completeOpenAIResponse,
+    streamOpenAIResponse,
+    reportCopilotContextUsage,
+} from './response-streaming';
+export type { StreamOutcome, StreamTiming } from './response-streaming';
 
 export {
     buildKimiRequest,
