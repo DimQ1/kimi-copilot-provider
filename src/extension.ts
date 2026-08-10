@@ -103,6 +103,10 @@ function startQuotaRefresh(
 }
 
 let lastQuotaNotification: { ratio: number; level: 'warning' | 'critical' } | null = null;
+/** True while a quota notification toast is on screen. */
+let quotaNotificationActive = false;
+/** Latest ratio observed while a toast was suppressed; shown after it closes. */
+let pendingQuotaRatio: number | null = null;
 
 function notifyQuotaThresholds(usageTracker: UsageTracker): void {
     const highest = usageTracker.getHighestQuotaUsage();
@@ -118,6 +122,15 @@ function notifyQuotaThresholds(usageTracker: UsageTracker): void {
 
     if (!level) {
         lastQuotaNotification = null;
+        pendingQuotaRatio = null;
+        return;
+    }
+
+    // While a toast is visible, only remember the highest pending ratio —
+    // never enqueue another notification. VS Code stacks toasts, so without
+    // this guard a user near the threshold accumulates dozens of them.
+    if (quotaNotificationActive) {
+        pendingQuotaRatio = pendingQuotaRatio === null ? ratio : Math.max(pendingQuotaRatio, ratio);
         return;
     }
 
@@ -128,14 +141,28 @@ function notifyQuotaThresholds(usageTracker: UsageTracker): void {
 
     const percent = Math.round(ratio * 100);
     const message = `Kimi Copilot ${row.label.toLowerCase()} is at ${percent}% (${row.used}/${row.limit}).`;
+    quotaNotificationActive = true;
+    const afterClose = (): void => {
+        quotaNotificationActive = false;
+        // Re-notify once with the freshest ratio if usage kept climbing while
+        // the toast was up; otherwise stay quiet until the next threshold.
+        if (pendingQuotaRatio !== null) {
+            const latest = pendingQuotaRatio;
+            pendingQuotaRatio = null;
+            if (latest > ratio) {
+                notifyQuotaThresholds(usageTracker);
+            }
+        }
+    };
     if (level === 'critical') {
         void vscode.window.showErrorMessage(message, 'Open Kimi Console').then((selection) => {
             if (selection === 'Open Kimi Console') {
                 void vscode.env.openExternal(vscode.Uri.parse('https://platform.kimi.ai/console'));
             }
-        });
+            afterClose();
+        }, afterClose);
     } else {
-        void vscode.window.showWarningMessage(message);
+        void vscode.window.showWarningMessage(message).then(afterClose, afterClose);
     }
 }
 
