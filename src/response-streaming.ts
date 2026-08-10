@@ -10,7 +10,7 @@ import {
     formatThinkingAsText,
     parseToolCallArguments,
     tryReportThinkingPart,
-} from './provider-helpers';
+} from './thinking-parts';
 import { StreamingToolCallAccumulator } from './streaming-tool-call';
 import { StreamingUsageAccumulator } from './streaming-usage';
 

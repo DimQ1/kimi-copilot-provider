@@ -1,15 +1,29 @@
-import * as vscode from 'vscode';
-import { normalizeKimiToolSchema } from './kimi-schema';
-import { DEFAULT_MAX_BODY_BYTES, formatBytes } from './context-tracker';
-import type { KimiContentPart, KimiMessage, KimiTool, KimiToolCall, ModelDefaults, ModelConfigOverride } from './types';
+// Message conversion helpers — turn VS Code LanguageModelChatMessage values
+// into Kimi wire messages (text + image parts), strip images to markers, and
+// build partial-continuation messages. Reasoning-effort, tool-selection and
+// thinking-part helpers live in dedicated modules and are re-exported below
+// for backward compatibility.
 
-export const MAX_TOOL_NAME_CHARS = 1024;
-export const MAX_TOOL_DESCRIPTION_CHARS = 64 * 1024;
-export const MAX_TOOL_SCHEMA_BYTES = 256 * 1024;
-export const MAX_TOTAL_TOOL_BYTES = 1024 * 1024;
-export const DEFAULT_DYNAMIC_TOOL_THRESHOLD = 32;
-export const DEFAULT_DYNAMIC_TOOL_MAX_COUNT = 32;
-export const DEFAULT_DYNAMIC_TOOL_MAX_BYTES = 256 * 1024;
+import * as vscode from 'vscode';
+import { DEFAULT_MAX_BODY_BYTES, formatBytes } from './context-tracker';
+import type { KimiContentPart, KimiMessage, KimiToolCall } from './types';
+
+// Re-exports (single source of truth lives in the dedicated modules).
+export {
+    MAX_TOOL_NAME_CHARS,
+    MAX_TOOL_DESCRIPTION_CHARS,
+    MAX_TOOL_SCHEMA_BYTES,
+    MAX_TOTAL_TOOL_BYTES,
+    DEFAULT_DYNAMIC_TOOL_THRESHOLD,
+    DEFAULT_DYNAMIC_TOOL_MAX_COUNT,
+    DEFAULT_DYNAMIC_TOOL_MAX_BYTES,
+    selectDynamicTools,
+    convertTools,
+} from './tool-selection';
+export type { DynamicToolSelectionOptions, DynamicToolSelection } from './tool-selection';
+export { resolveReasoningEffort, resolveReasoningEffortFromOptions } from './reasoning-effort';
+export { formatThinkingAsText, tryReportThinkingPart, parseToolCallArguments } from './thinking-parts';
+export type { ParsedToolCallArguments } from './thinking-parts';
 
 function roleToString(role: vscode.LanguageModelChatMessageRole): string {
     switch (role) {
@@ -245,304 +259,4 @@ export function stripImagesToMarkers<T extends { messages: KimiMessage[] }>(requ
     });
     if (stripped === 0) return null;
     return { ...request, messages };
-}
-
-/**
- * Resolves the effective reasoning effort for a request.
- * Precedence: Copilot Chat UI options > per-model config > model default.
- * Maps common UI values to Kimi K3's accepted low/high/max values.
- */
-export function resolveReasoningEffort(
-    modelOptions: { readonly [name: string]: unknown } | undefined,
-    modelDefaults: ModelDefaults | undefined,
-    modelConfig: ModelConfigOverride,
-): 'low' | 'high' | 'max' {
-    const raw =
-        modelOptions?.reasoning_effort ??
-        modelOptions?.reasoningEffort ??
-        modelConfig.reasoningEffort ??
-        modelDefaults?.reasoningEffort ??
-        'max';
-
-    switch (String(raw).toLowerCase()) {
-        case 'low':
-        case 'minimum':
-        case 'light':
-        case 'none':
-            return 'low';
-        case 'medium':
-        case 'normal':
-            return 'high';
-        case 'high':
-            return 'high';
-        case 'max':
-        case 'ultra':
-        case 'xhigh':
-        case 'maximum':
-            return 'max';
-        default:
-            return 'max';
-    }
-}
-
-export function resolveReasoningEffortFromOptions(
-    options: vscode.ProvideLanguageModelChatResponseOptions,
-    modelDefaults: ModelDefaults | undefined,
-    modelConfig: ModelConfigOverride,
-    supportedEfforts?: readonly ('low' | 'high' | 'max')[],
-): 'low' | 'high' | 'max' {
-    // Copilot Chat passes user-selected configuration values (e.g. from the
-    // Thinking Effort picker) through `modelConfiguration` or `configuration`.
-    const extendedOptions = options as unknown as {
-        modelConfiguration?: { readonly [key: string]: unknown };
-        configuration?: { readonly [key: string]: unknown };
-    };
-    const configured =
-        extendedOptions.modelConfiguration?.reasoningEffort ??
-        extendedOptions.configuration?.reasoningEffort;
-    const resolved = resolveReasoningEffort(
-        configured !== undefined ? { reasoningEffort: configured } : options.modelOptions,
-        modelDefaults,
-        modelConfig,
-    );
-    if (supportedEfforts && supportedEfforts.length > 0 && !supportedEfforts.includes(resolved)) {
-        return supportedEfforts[0];
-    }
-    return resolved;
-}
-
-export interface DynamicToolSelectionOptions {
-    enabled: boolean;
-    maxCount: number;
-    maxBytes: number;
-}
-
-export interface DynamicToolSelection {
-    topLevelTools: KimiTool[] | undefined;
-    dynamicTools: KimiTool[];
-    loadedCount: number;
-}
-
-/**
- * Selects a small, relevant tool batch without inventing a provider-side
- * `search_tools` execution contract. The VS Code host still owns execution;
- * Kimi only receives the selected declarations.
- *
- * NOTE: this is a keyword-scored approximation of the kimi-code progressive
- * disclosure protocol (`<tools_added>` announcements + the `select_tools`
- * load-by-exact-name builtin). We cannot implement the full protocol here
- * because the VS Code host owns tool execution and the extension cannot
- * inject a synthetic tool the host will honor. Do not "align" this with
- * kimi-code's agent-core implementation — the constraints differ.
- */
-export function selectDynamicTools(
-    tools: KimiTool[] | undefined,
-    messages: readonly KimiMessage[],
-    options: DynamicToolSelectionOptions,
-): DynamicToolSelection {
-    if (!tools || tools.length === 0) {
-        return { topLevelTools: undefined, dynamicTools: [], loadedCount: 0 };
-    }
-    if (!options.enabled || tools.length <= DEFAULT_DYNAMIC_TOOL_THRESHOLD) {
-        return { topLevelTools: tools, dynamicTools: [], loadedCount: 0 };
-    }
-
-    const query = messages
-        .filter((message) => message.role === 'user')
-        .slice(-4)
-        .map((message) => typeof message.content === 'string'
-            ? message.content
-            : (message.content ?? [])
-                .filter((part) => part.type === 'text')
-                .map((part) => part.text)
-                .join(' '))
-        .join(' ')
-        .toLowerCase();
-    const terms = new Set(query.match(/[a-z0-9_:-]{2,}/gi)?.map((term) => term.toLowerCase()) ?? []);
-
-    const ranked = tools.map((tool, index) => {
-        const searchable = [
-            tool.function.name,
-            tool.function.description ?? '',
-            JSON.stringify(tool.function.parameters ?? {}),
-        ].join(' ').toLowerCase();
-        let score = 0;
-        for (const term of terms) {
-            if (searchable.includes(term)) {
-                score += tool.function.name.toLowerCase().includes(term) ? 4 : 1;
-            }
-        }
-        return { tool, index, score };
-    });
-    ranked.sort((left, right) => right.score - left.score || left.index - right.index);
-
-    const toKimiTool = (tool: KimiTool): KimiTool => ({
-        ...tool,
-        function: {
-            ...tool.function,
-            description: tool.function.description ?? '',
-            parameters: tool.function.parameters ?? {
-                type: 'object',
-                properties: {},
-            },
-        },
-    });
-
-    // Relevant tools first; zero-score candidates only fill a bounded
-    // fallback batch when nothing matched at all, so irrelevant
-    // inventories do not leak arbitrary first-N definitions.
-    const matches = ranked.filter((candidate) => candidate.score > 0);
-    const pool = matches.length > 0 ? matches : ranked.slice(0, 8);
-
-    const selected: KimiTool[] = [];
-    const selectedNames = new Set<string>();
-    let bytes = 0;
-    for (const candidate of pool) {
-        if (selected.length >= Math.max(1, Math.floor(options.maxCount))) break;
-        if (selectedNames.has(candidate.tool.function.name)) continue;
-        const dynamicTool = toKimiTool(candidate.tool);
-        const candidateBytes = Buffer.byteLength(JSON.stringify(dynamicTool), 'utf8');
-        if (selected.length > 0 && bytes + candidateBytes > options.maxBytes) continue;
-        selected.push(dynamicTool);
-        selectedNames.add(dynamicTool.function.name);
-        bytes += candidateBytes;
-    }
-
-    if (selected.length === 0) {
-        selected.push(toKimiTool(ranked[0].tool));
-    }
-    return {
-        topLevelTools: undefined,
-        dynamicTools: selected,
-        loadedCount: selected.length,
-    };
-}
-
-export function convertTools(
-    toolCallingCapability: boolean | undefined,
-    tools: readonly vscode.LanguageModelChatTool[] | undefined,
-): KimiTool[] | undefined {
-    if (!toolCallingCapability || !tools || tools.length === 0) {
-        return undefined;
-    }
-    const converted: KimiTool[] = [];
-    let totalBytes = 0;
-    for (const tool of tools) {
-        if (tool.name.length > MAX_TOOL_NAME_CHARS) {
-            throw new vscode.LanguageModelError(
-                `Tool name "${tool.name.slice(0, 80)}" exceeds the ${MAX_TOOL_NAME_CHARS}-character provider limit.`,
-            );
-        }
-        if (tool.description.length > MAX_TOOL_DESCRIPTION_CHARS) {
-            throw new vscode.LanguageModelError(
-                `Description for tool "${tool.name}" exceeds the ${MAX_TOOL_DESCRIPTION_CHARS}-character provider limit.`,
-            );
-        }
-        const rawParams = tool.inputSchema as Record<string, unknown> | undefined;
-        const parameters =
-            rawParams !== undefined && Object.keys(rawParams).length > 0
-                ? normalizeKimiToolSchema(rawParams)
-                : undefined;
-        const convertedTool: KimiTool = {
-            type: 'function' as const,
-            function: {
-                name: tool.name,
-                description: tool.description,
-                parameters,
-            },
-        };
-        const schemaBytes = parameters === undefined
-            ? 0
-            : Buffer.byteLength(JSON.stringify(parameters), 'utf8');
-        if (schemaBytes > MAX_TOOL_SCHEMA_BYTES) {
-            throw new vscode.LanguageModelError(
-                `Schema for tool "${tool.name}" is ${formatBytes(schemaBytes)}, above the ${formatBytes(MAX_TOOL_SCHEMA_BYTES)} provider limit.`,
-            );
-        }
-        const toolBytes = Buffer.byteLength(JSON.stringify(convertedTool), 'utf8');
-        totalBytes += toolBytes;
-        if (totalBytes > MAX_TOTAL_TOOL_BYTES) {
-            throw new vscode.LanguageModelError(
-                `Combined tool definitions exceed the ${formatBytes(MAX_TOTAL_TOOL_BYTES)} provider limit.`,
-            );
-        }
-        converted.push(convertedTool);
-    }
-    return converted;
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// LanguageModelThinkingPart helper
-// ═══════════════════════════════════════════════════════════════════════
-//
-// `LanguageModelThinkingPart` is a proposed API available in VS Code 1.129+.
-// Only the `github.copilot-chat` extension has it enabled by default in its
-// product.json proposals list — third-party providers must use
-// `--enable-proposed-api` or check at runtime.
-//
-// Strategy: try to resolve the constructor at runtime. On success we use the
-// native thinking part (renders as a collapsible block in the Chat UI). On
-// failure we accumulate the thinking text and either prepend it as markdown
-// (non-streaming) or emit it as a regular text part (streaming).
-
-const THINKING_HEADER = '> 💭 **Thinking**';
-
-let _thinkingPartCtor: { new (value: string | string[], id?: string, metadata?: { readonly [key: string]: any }): unknown } | undefined;
-
-function getThinkingPartCtor(): typeof _thinkingPartCtor {
-    if (_thinkingPartCtor === undefined) {
-        try {
-            _thinkingPartCtor = (vscode as any).LanguageModelThinkingPart;
-            if (typeof _thinkingPartCtor !== 'function') {
-                _thinkingPartCtor = undefined;
-            }
-        } catch {
-            _thinkingPartCtor = undefined;
-        }
-    }
-    return _thinkingPartCtor;
-}
-
-/** Format thinking content as a markdown blockquote for text fallback. */
-export function formatThinkingAsText(content: string): string {
-    return `${THINKING_HEADER}\n> ${content.trim().replace(/\n/g, '\n> ')}\n\n---\n\n`;
-}
-
-/** Try to report thinking content using the native VS Code part. Returns true on success. */
-export function tryReportThinkingPart(
-    progress: vscode.Progress<vscode.LanguageModelResponsePart>,
-    content: string,
-): boolean {
-    const ctor = getThinkingPartCtor();
-    if (!ctor) {
-        return false;
-    }
-    try {
-        progress.report(new ctor(content) as any);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-export interface ParsedToolCallArguments {
-    input: Record<string, unknown>;
-    valid: boolean;
-    reason?: string;
-}
-
-export function parseToolCallArguments(args: string): ParsedToolCallArguments {
-    try {
-        const parsed: unknown = JSON.parse(args);
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-            return { input: {}, valid: false, reason: 'arguments must be a JSON object' };
-        }
-        return { input: parsed as Record<string, unknown>, valid: true };
-    } catch (error) {
-        return {
-            input: {},
-            valid: false,
-            reason: error instanceof Error ? error.message : String(error),
-        };
-    }
 }

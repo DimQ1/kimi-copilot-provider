@@ -18,13 +18,12 @@ import {
     streamOpenAIResponse,
     type StreamOutcome,
 } from './response-streaming';
+import { resolveReasoningEffortFromOptions } from './reasoning-effort';
+import { selectDynamicTools, convertTools } from './tool-selection';
 import {
     buildPartialContinuationMessage,
     convertMessages,
-    convertTools,
     extractTextContent,
-    resolveReasoningEffortFromOptions,
-    selectDynamicTools,
     stripImagesToMarkers,
 } from './provider-helpers';
 

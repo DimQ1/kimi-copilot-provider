@@ -1,0 +1,82 @@
+// Thinking-part helpers + tool-call argument parsing — extracted from
+// provider-helpers.ts (cohesion: everything around rendering reasoning as a
+// native/thinking part with a text fallback, plus the defensive JSON parse
+// used for tool-call arguments).
+
+import * as vscode from 'vscode';
+
+// ═══════════════════════════════════════════════════════════════════════
+// LanguageModelThinkingPart helper
+// ═══════════════════════════════════════════════════════════════════════
+//
+// `LanguageModelThinkingPart` is a proposed API available in VS Code 1.129+.
+// Only the `github.copilot-chat` extension has it enabled by default in its
+// product.json proposals list — third-party providers must use
+// `--enable-proposed-api` or check at runtime.
+//
+// Strategy: try to resolve the constructor at runtime. On success we use the
+// native thinking part (renders as a collapsible block in the Chat UI). On
+// failure we accumulate the thinking text and either prepend it as markdown
+// (non-streaming) or emit it as a regular text part (streaming).
+
+const THINKING_HEADER = '> 💭 **Thinking**';
+
+let _thinkingPartCtor: { new (value: string | string[], id?: string, metadata?: { readonly [key: string]: any }): unknown } | undefined;
+
+function getThinkingPartCtor(): typeof _thinkingPartCtor {
+    if (_thinkingPartCtor === undefined) {
+        try {
+            _thinkingPartCtor = (vscode as any).LanguageModelThinkingPart;
+            if (typeof _thinkingPartCtor !== 'function') {
+                _thinkingPartCtor = undefined;
+            }
+        } catch {
+            _thinkingPartCtor = undefined;
+        }
+    }
+    return _thinkingPartCtor;
+}
+
+/** Format thinking content as a markdown blockquote for text fallback. */
+export function formatThinkingAsText(content: string): string {
+    return `${THINKING_HEADER}\n> ${content.trim().replace(/\n/g, '\n> ')}\n\n---\n\n`;
+}
+
+/** Try to report thinking content using the native VS Code part. Returns true on success. */
+export function tryReportThinkingPart(
+    progress: vscode.Progress<vscode.LanguageModelResponsePart>,
+    content: string,
+): boolean {
+    const ctor = getThinkingPartCtor();
+    if (!ctor) {
+        return false;
+    }
+    try {
+        progress.report(new ctor(content) as any);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export interface ParsedToolCallArguments {
+    input: Record<string, unknown>;
+    valid: boolean;
+    reason?: string;
+}
+
+export function parseToolCallArguments(args: string): ParsedToolCallArguments {
+    try {
+        const parsed: unknown = JSON.parse(args);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            return { input: {}, valid: false, reason: 'arguments must be a JSON object' };
+        }
+        return { input: parsed as Record<string, unknown>, valid: true };
+    } catch (error) {
+        return {
+            input: {},
+            valid: false,
+            reason: error instanceof Error ? error.message : String(error),
+        };
+    }
+}
