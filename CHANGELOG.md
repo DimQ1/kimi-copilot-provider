@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.5] - 2026-08-10
+
+### Fixed
+
+- **Quota notifications no longer stack**: while a quota warning/critical toast is on screen, new notifications are suppressed and only the highest pending ratio is remembered; once the user dismisses the toast, a single follow-up is shown with the freshest percentage instead of an accumulated queue of near-identical messages.
+
 ## [1.11.4] - 2026-08-10
 
 ### Changed
