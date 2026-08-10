@@ -12,7 +12,7 @@ import { UsageTracker, hasUsage } from './usage';
 import { ModelRegistry } from './model-registry';
 import { ReasoningKeyDialect } from './reasoning-key';
 import { normalizeToolCallIds } from './tool-call-id';
-import type { KimiMessage, KimiRequest, KimiTool, ModelDefaults, ModelConfigOverride } from './types';
+import type { KimiMessage, KimiRequest, KimiTool } from './types';
 import { StreamingToolCallAccumulator } from './streaming-tool-call';
 import { StreamingUsageAccumulator } from './streaming-usage';
 import {
@@ -554,6 +554,20 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                     'Kimi Copilot: the request was too large, so attached images were removed and the request was retried.',
                 );
                 return degraded;
+            },
+            // Surface retry progress ("attempt N of M") so a failed request
+            // does not look unresponsive — mirrors kimi-code web's working
+            // status during automatic retries (release 0.34.0, PR #2697).
+            onRetry: (info) => {
+                const delaySec = (info.delayMs / 1000).toFixed(1);
+                const reasonLabel = info.reason === 'transient-error'
+                    ? 'transient API error'
+                    : info.reason === 'degraded-media'
+                        ? 'retrying without images'
+                        : 'retrying after context compaction';
+                const message = `Retrying Kimi request (attempt ${info.attempt} of ${info.maxAttempts}) in ${delaySec}s — ${reasonLabel}.`;
+                this.outputChannel.warn(message);
+                vscode.window.setStatusBarMessage(`Kimi: retry ${info.attempt}/${info.maxAttempts} in ${delaySec}s`, info.delayMs);
             },
         });
 

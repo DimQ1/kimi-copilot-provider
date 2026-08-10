@@ -1,5 +1,8 @@
 import * as assert from 'assert';
-import { wrapAsyncIterableWithCleanup } from '../api-client';
+import OpenAI from 'openai';
+import type * as vscode from 'vscode';
+import { KimiApiClient, wrapAsyncIterableWithCleanup, type RetryInfo } from '../api-client';
+import type { KimiRequest } from '../types';
 
 suite('API client stream lifecycle', () => {
 	test('cleans up after a stream is fully consumed', async () => {
@@ -36,5 +39,73 @@ suite('API client stream lifecycle', () => {
 		await iterator.return?.();
 
 		assert.strictEqual(cleanupCount, 1);
+	});
+});
+
+suite('retry progress reporting', () => {
+	const noopToken = {
+		isCancellationRequested: false,
+		onCancellationRequested: () => ({ dispose: () => {} }),
+	} as unknown as vscode.CancellationToken;
+
+	const emptyRequest = { model: 'kimi-k3', messages: [] } as unknown as KimiRequest;
+
+	function stubCreate(client: KimiApiClient, create: (...args: unknown[]) => unknown): void {
+		const openAiClient = (client as unknown as { client: OpenAI }).client;
+		openAiClient.chat.completions.create = create as unknown as typeof openAiClient.chat.completions.create;
+	}
+
+	test('onRetry reports attempt N of M after a transient 429', async () => {
+		const retries: RetryInfo[] = [];
+		const client = new KimiApiClient('sk-test', 'https://api.kimi.com/coding/v1/chat/completions', {
+			timeoutMs: 5000,
+			maxRetries: 1,
+			retryBaseDelayMs: 1,
+			retryMaxDelayMs: 2,
+			onRetry: (info) => retries.push(info),
+		});
+
+		const completed = { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] };
+		let callCount = 0;
+		stubCreate(client, () => {
+			callCount++;
+			if (callCount === 1) {
+				throw new OpenAI.APIError(429, { message: 'rate limited' }, 'rate limited', new Headers());
+			}
+			return {
+				withResponse: async () => ({ data: completed, response: new Response(null, { headers: {} }) }),
+			};
+		});
+
+		const result = await client.chat({ ...emptyRequest, stream: false }, noopToken);
+		assert.strictEqual(result.isStream, false);
+		assert.strictEqual(callCount, 2);
+		assert.deepStrictEqual(retries, [
+			{ attempt: 2, maxAttempts: 2, delayMs: retries[0].delayMs, reason: 'transient-error' },
+		]);
+		assert.ok(retries[0].delayMs > 0);
+	});
+
+	test('onRetry is not reported for quota-exhausted 429 (fail-fast)', async () => {
+		const retries: RetryInfo[] = [];
+		const client = new KimiApiClient('sk-test', 'https://api.kimi.com/coding/v1/chat/completions', {
+			timeoutMs: 5000,
+			maxRetries: 2,
+			retryBaseDelayMs: 1,
+			retryMaxDelayMs: 2,
+			onRetry: (info) => retries.push(info),
+		});
+
+		stubCreate(client, () => {
+			throw new OpenAI.APIError(
+				429,
+				{ error: { message: 'insufficient balance', type: 'exceeded_current_quota_error' } },
+				'insufficient balance',
+				new Headers(),
+			);
+		});
+
+		await assert.rejects(() => client.chat({ ...emptyRequest, stream: false }, noopToken));
+		assert.deepStrictEqual(retries, []);
 	});
 });

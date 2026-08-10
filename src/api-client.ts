@@ -33,6 +33,24 @@ export interface ApiClientOptions {
 	 * "resend with degraded media" behavior (commit 1bf2c9afe).
 	 */
 	onRequestTooLarge?: (request: KimiRequest) => KimiRequest | null | undefined;
+	/**
+	 * Called before each retry wait so hosts can surface retry progress
+	 * ("attempt N of M") instead of looking unresponsive — mirrors kimi-code
+	 * web's retry-progress indicator (release 0.34.0, PR #2697).
+	 */
+	onRetry?: (info: RetryInfo) => void;
+}
+
+/** Progress details passed to {@link ApiClientOptions.onRetry} before a retry wait. */
+export interface RetryInfo {
+	/** Number of the upcoming attempt (1-based; the failed attempt is `attempt - 1`). */
+	attempt: number;
+	/** Total attempts including the first request (`maxRetries + 1`). */
+	maxAttempts: number;
+	/** How long the client will wait before the retry, in milliseconds. */
+	delayMs: number;
+	/** Why the retry happens: rate-limit/server error, body degradation, or context compaction. */
+	reason: 'transient-error' | 'degraded-media' | 'context-overflow';
 }
 
 const DEFAULT_OPTIONS: ApiClientOptions = {
@@ -177,6 +195,12 @@ export class KimiApiClient {
 						activeRequest = degraded;
 						mediaDegraded = true;
 						const delayMs = this.computeRetryDelay(attempt, undefined);
+						this.options.onRetry?.({
+							attempt: attempt + 1,
+							maxAttempts,
+							delayMs,
+							reason: 'degraded-media',
+						});
 						await this.sleep(delayMs, token);
 						continue;
 					}
@@ -189,6 +213,12 @@ export class KimiApiClient {
 						await this.options.onContextOverflow();
 						// Give the compaction a moment to flush before retrying.
 						const delayMs = this.computeRetryDelay(attempt, undefined);
+						this.options.onRetry?.({
+							attempt: attempt + 1,
+							maxAttempts,
+							delayMs,
+							reason: 'context-overflow',
+						});
 						await this.sleep(delayMs, token);
 						continue;
 					}
@@ -205,6 +235,12 @@ export class KimiApiClient {
 
 				const retryAfterMs = extractRetryAfterFromError(err);
 				const delayMs = this.computeRetryDelay(attempt, retryAfterMs ?? undefined);
+				this.options.onRetry?.({
+					attempt: attempt + 1,
+					maxAttempts,
+					delayMs,
+					reason: 'transient-error',
+				});
 				await this.sleep(delayMs, token);
 			} finally {
 				if (!cleanupTransferred) {

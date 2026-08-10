@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.3] - 2026-08-10
+
+### Added
+
+- **Retry progress reporting** (ported from kimi-code 0.34.0, PR #2697): during automatic retries after a failed model request, a status-bar message now shows "retry N of M in Xs" (transient error / degraded media / context compaction) instead of the chat looking unresponsive; each retry is also logged as a warning in the *Kimi Copilot* output channel.
+
+### Fixed
+
+- Removed unused type imports in `provider-class.ts` left over from the provider split, restoring a clean lint pass.
+
 ## [1.11.2] - 2026-08-06
 
 ### Added
