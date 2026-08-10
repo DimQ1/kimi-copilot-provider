@@ -40,13 +40,8 @@ export const MAX_STREAM_TOOL_CALLS = 128;
 export const MAX_STREAM_TOOL_NAME_CHARS = 1024;
 export const MAX_STREAM_TOOL_ARGUMENT_CHARS = 256 * 1024;
 export const MAX_STREAM_TOOL_ARGUMENT_TOTAL_CHARS = 1024 * 1024;
-export const MAX_TOOL_NAME_CHARS = 1024;
-export const MAX_TOOL_DESCRIPTION_CHARS = 64 * 1024;
-export const MAX_TOOL_SCHEMA_BYTES = 256 * 1024;
-export const MAX_TOTAL_TOOL_BYTES = 1024 * 1024;
-export const DEFAULT_DYNAMIC_TOOL_THRESHOLD = 32;
-export const DEFAULT_DYNAMIC_TOOL_MAX_COUNT = 32;
-export const DEFAULT_DYNAMIC_TOOL_MAX_BYTES = 256 * 1024;
+// Tool-size and dynamic-tool-selection limits live in provider-helpers.ts
+// (single source of truth) and are re-exported via the provider.ts barrel.
 export const MAX_NON_STREAMING_OUTPUT_TOKENS = 65_536;
 const MAX_RETAINED_DIAGNOSTIC_CHARS = 4096;
 
