@@ -396,7 +396,39 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                 }
             }
 
-            // ── Context estimation ─────────────────────────────────────
+            // ── Normalize tool call IDs for Kimi API (max 64 chars) ──────
+            normalizedMessages = normalizeToolCallIds(allMessages);
+
+            // ── Select tools BEFORE context estimation so top-level tool ──
+            // schemas are counted in the token/body estimate (kimi-code
+            // commit c0b61c6e5 counts the full request, not just messages).
+            const availableTools = convertTools(toolCallingEnabled, options.tools);
+            const dynamicToolSelection = selectDynamicTools(
+                availableTools,
+                normalizedMessages,
+                {
+                    enabled: this.configManager.getDynamicToolLoading(),
+                    maxCount: this.configManager.getDynamicToolMaxCount(),
+                    maxBytes: this.configManager.getDynamicToolMaxBytes(),
+                },
+            );
+            tools = dynamicToolSelection.topLevelTools;
+            if (dynamicToolSelection.dynamicTools.length > 0) {
+                normalizedMessages = [
+                    ...normalizedMessages,
+                    {
+                        role: 'system',
+                        tools: dynamicToolSelection.dynamicTools,
+                    },
+                ];
+            }
+            if (dynamicToolSelection.loadedCount > 0) {
+                this.outputChannel.info(
+                    `Dynamic tools: selected ${dynamicToolSelection.loadedCount}/${availableTools?.length ?? 0} definitions for this request.`,
+                );
+            }
+
+            // ── Context estimation (full-request basis: messages + tools) ──
             const tracker = new SessionContextTracker({
                 maxInputTokens: modelConfig.maxInputTokens ?? modelInfo.maxInputTokens,
                 singleRequestLimit: modelDefinition?.singleRequestLimit,
@@ -406,12 +438,12 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                 errorThreshold: this.configManager.getContextErrorThreshold(),
                 plan: this.configManager.getPlan(),
             });
-            const estimate = tracker.estimate(allMessages);
+            const estimate = tracker.estimate(normalizedMessages, tools);
             this.outputChannel.info(
                 `Context estimate: ~${estimate.tokens.toLocaleString('en-US')} / ${estimate.limit.toLocaleString('en-US')} tokens (${Math.round(estimate.ratio * 100)}%), per-request cap ${tracker.getRequestLimit().toLocaleString('en-US')}, body ~${formatBytes(estimate.bodyBytes)} / 2 MiB (${Math.round(estimate.byteRatio * 100)}%)`,
             );
             try {
-                tracker.check(allMessages);
+                tracker.check(normalizedMessages, tools);
             } catch (err) {
                 this.usageTracker.setContextStats(estimate);
                 this.triggerAutoCompact('local', true);
@@ -450,35 +482,6 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                 }
             }
 
-            // ── Normalize tool call IDs for Kimi API (max 64 chars) ──────
-            normalizedMessages = normalizeToolCallIds(allMessages);
-
-            // ── Build request via Builder ───────────────────────────────
-            const availableTools = convertTools(toolCallingEnabled, options.tools);
-            const dynamicToolSelection = selectDynamicTools(
-                availableTools,
-                normalizedMessages,
-                {
-                    enabled: this.configManager.getDynamicToolLoading(),
-                    maxCount: this.configManager.getDynamicToolMaxCount(),
-                    maxBytes: this.configManager.getDynamicToolMaxBytes(),
-                },
-            );
-            tools = dynamicToolSelection.topLevelTools;
-            if (dynamicToolSelection.dynamicTools.length > 0) {
-                normalizedMessages = [
-                    ...normalizedMessages,
-                    {
-                        role: 'system',
-                        tools: dynamicToolSelection.dynamicTools,
-                    },
-                ];
-            }
-            if (dynamicToolSelection.loadedCount > 0) {
-                this.outputChannel.info(
-                    `Dynamic tools: selected ${dynamicToolSelection.loadedCount}/${availableTools?.length ?? 0} definitions for this request.`,
-                );
-            }
             const requestPolicyStrategy = getRequestPolicy(requestPolicy);
 
             const builder = new KimiRequestBuilder(modelInfo.id, modelName)
@@ -624,6 +627,15 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                     continuationCount >= maxContinuations ||
                     token.isCancellationRequested
                 ) {
+                    // A content-filtered reply is deterministic: retrying the
+                    // same request just re-triggers the provider safety filter
+                    // (kimi-code commit d96b4a014), so fail fast with a clear
+                    // notice instead of continuing or silently returning empty.
+                    if (outcome?.finishReason === 'content_filter') {
+                        this.outputChannel.warn(
+                            'The reply was blocked by the provider content filter (finish_reason: content_filter). Rephrase the request or remove the flagged content.',
+                        );
+                    }
                     if (outcome?.finishReason === 'length') {
                         if (outcome.hadToolCalls) {
                             this.outputChannel.warn(

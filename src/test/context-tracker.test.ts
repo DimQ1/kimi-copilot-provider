@@ -37,6 +37,54 @@ suite('SessionContextTracker', () => {
 		assert.throws(() => tracker.check([{ role: 'user', content: 'a'.repeat(500) }]));
 	});
 
+	test('estimate counts top-level tool schemas (full-request basis)', () => {
+		const tracker = new SessionContextTracker({
+			maxInputTokens: 100000,
+			warningThreshold: 0.8,
+			errorThreshold: 0.95,
+		});
+		const messages = [{ role: 'user' as const, content: 'hello' }];
+		const tools = [
+			{
+				type: 'function' as const,
+				function: {
+					name: 'run_tests',
+					description: 'Runs the workspace test suite and reports failures',
+					parameters: { type: 'object', properties: { filter: { type: 'string' } } },
+				},
+			},
+		];
+		const withoutTools = tracker.estimate(messages);
+		const withTools = tracker.estimate(messages, tools);
+		assert.ok(withTools.tokens > withoutTools.tokens, 'tool schemas must add tokens');
+		assert.ok(withTools.bodyBytes > withoutTools.bodyBytes, 'tool schemas must add body bytes');
+		const expectedToolTokens = Math.max(1, Math.ceil(Buffer.byteLength(JSON.stringify(tools), 'utf8') / 3.5));
+		assert.strictEqual(withTools.tokens - withoutTools.tokens, expectedToolTokens);
+	});
+
+	test('check() accounts for tool schemas when enforcing limits', () => {
+		const tracker = new SessionContextTracker({
+			maxInputTokens: 1000,
+			warningThreshold: 0.8,
+			errorThreshold: 0.95,
+		});
+		// Messages alone are tiny; a huge tool schema pushes the estimate over.
+		const messages = [{ role: 'user' as const, content: 'hi' }];
+		const tools = [
+			{
+				type: 'function' as const,
+				function: {
+					name: 'big',
+					description: 'x'.repeat(4000),
+					parameters: { type: 'object', properties: {} },
+				},
+			},
+		];
+		const withTools = tracker.estimate(messages, tools);
+		assert.ok(withTools.status === 'exceeded' || withTools.status === 'critical' || withTools.status === 'warning');
+		assert.throws(() => tracker.check(messages, tools));
+	});
+
 	test('uses singleRequestLimit when set', () => {
 		const tracker = new SessionContextTracker({
 			maxInputTokens: 1000000,

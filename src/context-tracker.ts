@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { KimiMessage, KimiRequest } from './types';
+import type { KimiMessage, KimiRequest, KimiTool } from './types';
 
 // ═══════════════════════════════════════════════════════════════════════
 // Session context tracker — estimates the size of the current conversation
@@ -143,12 +143,19 @@ export class SessionContextTracker {
 
 	/**
 	 * Estimates the context usage for the upcoming request.
+	 *
+	 * Counts the full request basis — messages plus top-level tool
+	 * schemas — so the estimate does not drop between turns when tool
+	 * definitions are large (mirrors kimi-code commit c0b61c6e5).
 	 */
-	estimate(messages: KimiMessage[]): ContextEstimate {
-		const tokens = messages.reduce((sum, m) => sum + estimateMessageTokens(m), 0);
+	estimate(messages: KimiMessage[], tools?: KimiTool[]): ContextEstimate {
+		let tokens = messages.reduce((sum, m) => sum + estimateMessageTokens(m), 0);
+		if (tools && tools.length > 0) {
+			tokens += Math.max(1, Math.ceil(Buffer.byteLength(JSON.stringify(tools), 'utf8') / 3.5));
+		}
 		const limit = this.getEffectiveLimit();
 		const ratio = limit > 0 ? Math.min(1, tokens / limit) : 0;
-		const bodyBytes = estimateRequestBodyBytes(messages);
+		const bodyBytes = estimateRequestBodyBytes(messages, tools);
 		const maxBytes = this.options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
 		const byteRatio = maxBytes > 0 ? Math.min(1, bodyBytes / maxBytes) : 0;
 
@@ -173,8 +180,8 @@ export class SessionContextTracker {
 	 * - the per-request token cap ({@link getRequestLimit}), which follows
 	 *   the session window. The true hard stop is the 2 MiB body limit.
 	 */
-	check(messages: KimiMessage[]): ContextEstimate {
-		const estimate = this.estimate(messages);
+	check(messages: KimiMessage[], tools?: KimiTool[]): ContextEstimate {
+		const estimate = this.estimate(messages, tools);
 		const requestLimit = this.getRequestLimit();
 		const maxBytes = this.options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
 
@@ -212,9 +219,12 @@ export class SessionContextTracker {
  * and the API's hard cap (2 MiB) is on BYTES, not characters.
  * Includes a fixed overhead for JSON structure, the model field and tools.
  */
-export function estimateRequestBodyBytes(messages: KimiMessage[]): number {
+export function estimateRequestBodyBytes(messages: KimiMessage[], tools?: KimiTool[]): number {
 	const JSON_OVERHEAD_BYTES = 4096;
 	let bytes = 0;
+	if (tools && tools.length > 0) {
+		bytes += Buffer.byteLength(JSON.stringify(tools), 'utf8');
+	}
 	for (const message of messages) {
 		if (typeof message.content === 'string') {
 			bytes += Buffer.byteLength(message.content, 'utf8');

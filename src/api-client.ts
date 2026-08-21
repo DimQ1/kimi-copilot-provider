@@ -104,7 +104,7 @@ export class KimiApiClient {
 		const baseURL = endpoint.endsWith('/chat/completions')
 			? endpoint.slice(0, -'/chat/completions'.length)
 			: endpoint;
-		this.client = new OpenAI({ apiKey, baseURL });
+		this.client = new OpenAI({ apiKey, baseURL, maxRetries: 0 });
 	}
 
 	// ── Public API ──────────────────────────────────────────────────

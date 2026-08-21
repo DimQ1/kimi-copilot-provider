@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Disabled the OpenAI SDK's hidden internal retries** (`maxRetries: 0`): the SDK's default two silent retries duplicated the provider's own retry budget and did not report progress through `onRetry`. All retries now go through the provider's own retry policy with visible progress (mirrors kimi-code commit `30f56a2d2`).
+- **Content-filtered replies are now surfaced immediately**: when a response ends with `finish_reason: content_filter` (provider safety filter), a clear warning is shown in the output channel instead of silently returning an empty reply or auto-continuing — replaying such a request is deterministic and only re-triggers the filter (mirrors kimi-code commit `d96b4a014`).
+
+### Changed
+
+- **Context estimation now counts the full request basis**: top-level tool schemas are included in the token and body-size estimate, so the estimate no longer drops between turns when tool definitions are large (mirrors kimi-code commit `c0b61c6e5`).
+
 ## [1.11.5] - 2026-08-10
 
 ### Fixed
