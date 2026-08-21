@@ -3,6 +3,90 @@
 Новейшие записи сверху. Каждый анализ начинается от `<to-sha>` предыдущего.
 Подробности процесса — в агенте `.github/agents/sync-kimi-code.agent.md`.
 
+## Анализ от 2026-08-21
+
+- **Диапазон коммитов:** `249d8faa3447427665185a900926d048213d2ac7` .. `30e7f62d2c2c2fdaef785c544a47d0ade3e9788f` (92 коммита)
+- **Дата предыдущего анализа:** 2026-08-14
+- **Репозиторий kimi-code:** `E:\Learning\kimi-code`, HEAD `30e7f62d2c2c2fdaef785c544a47d0ade3e9788f` от 2026-08-20 (релизы 0.36.1 → 0.38.0)
+- **Свежесть:** fetch от 2026-08-20; HEAD == upstream (origin/HEAD): да; локальных незакоммиченных изменений нет
+
+### ✅ Полезные изменения
+| Коммит | Изменение | Почему полезно | Приоритет |
+|---|---|---|---|
+| `d96b4a014` | fix: fail fast on provider-filtered empty responses — `APIEmptyResponseError` с `finishReason 'filtered'` (content_filter / refusal) теперь non-retryable: раньше retry replay'ил обречённый запрос все попытки, а compaction-loop ещё и shrink'ил вход. Фильтр детерминирован — повтор лишь перезапускает safety-фильтр | Провайдер в `src/api-client.ts` `isRetryableError` и в `src/response-streaming.ts` (`finishReason`) не различает filtered-ответ: пустой ответ с `content_filter` уйдёт в retry-бюджет вместо немедленного fail-fast с понятным сообщением | **high** |
+| `6595a6989` | fix(kosong): emit `content: null` for assistant messages with no text — assistant message только с tool_calls сериализовался без ключа `content` (JSON.stringify выбрасывает `undefined`), строгие валидаторы (LiteLLM и подобные) отклоняют 422, «отравляя» сессию. Теперь шлётся `content: null` рядом с `tool_calls`, как у OpenAI | Провайдер формирует assistant-сообщения в `src/provider-helpers.ts` `convertMessages`. Надо проверить, что assistant-сообщение только с `tool_calls` (без текста) сериализуется с `content: null`, а не с отсутствующим ключом — иначе риск 422 на строгих gateway | **high** |
+
+### 💡 Полезные промпты / инструкции
+| Файл | Что содержит | Почему полезно |
+|---|---|---|
+| `157c84f5d` docs: fix thinking-effort examples | Уточнено: `default_effort` действует только если входит в `support_efforts`; у K3 это `low/high/max`; bare `[models]`-entry не наследует метаданные provisioned-записи | Согласуется с маппингом effort в провайдере (`src/reasoning-effort.ts`): low/high/max — единственные валидные уровни K3. Подтверждает корректность текущего маппинга |
+
+### ❌ Нерелевантные изменения
+| Коммит | Изменение | Почему не применимо |
+|---|---|---|
+| `ee564e5ec` | fix(agent-core-v2): persist token counting ledger so resume restores measured context size | Провайдер не восстанавливает сессии из архива — оценка контекста считается заново на каждый запрос в `src/context-tracker.ts` |
+| `f13f37904` | fix(agent-core-v2): stop advertising ReadMediaFile to non-multimodal models | Внутренний tool-roster агента CLI; провайдер не публикует собственных инструментов |
+| `1cf617d76` | fix(google-genai): preserve Gemini tool-call thought signature | Специфично для Gemini; провайдер работает с Kimi API |
+| `8440801de`, `f6736d7c0`, `f492cd7c9` | WaitFor tool, Agent fork param, tower multi-agent | Внутренний агентный цикл kimi-code; у провайдера tool-цикл ведёт Copilot Chat |
+| `3d7762003`, `cb8a7e5f8`, `d6021fa03` | OAuth login endpoints, engine /meta, plugin marketplace REST | Аутентификация провайдера — напрямую `sk-kimi-`; OAuth и серверный слой не используются |
+| `8c865f481`, `09976b091`, `7475c2e2e` | автообновление native CLI, --web-title, vscode-расширение kimi-code на v2 engine | Релизная рутина и собственное расширение kimi-code — отдельный продукт |
+| `67fbcdf1b`, `ee55c4d52`, `3899079a2` | Edit/Write stale-file guard, persist pasted images, config lossy-write guard | Логика файловых инструментов и конфига CLI; провайдер не редактирует файлы сам |
+
+### ❓ Требует решения пользователя
+| Коммит | Изменение | Вопрос |
+|---|---|---|
+| `6595a6989` | `content: null` для assistant+tool_calls | Провайдер в `convertMessages` уже пропускает пустые assistant-сообщения (есть фильтр), но сообщение с `tool_calls` без текста сериализуется как есть. Стоит ли явно выставлять `content: null` для совместимости со строгими gateway, или текущее поведение (Kimi API принимает) оставить? Риск: 422 на self-hosted OpenAI-compatible endpoint |
+
+### 📋 План внедрения
+1. `src/api-client.ts` `isRetryableError` + `src/response-streaming.ts` → распознавать `finish_reason === 'content_filter'` (или SDK `finish_reason` в ошибке) и считать non-retryable: fail-fast с понятным сообщением вместо сжигания retry-бюджета → риск: изменение классификации ошибок → проверить `src/test/provider-retry.test.ts` и `src/test/response-body.test.ts`.
+2. `src/provider-helpers.ts` `convertMessages` → для assistant-сообщения с `tool_calls` и пустым текстом выставлять `content: null` (не отсутствующий ключ) → риск: строгие gateway 422 → проверить `src/test/provider-messages.test.ts`.
+
+**Следующий анализ начинать с:** `30e7f62d2c2c2fdaef785c544a47d0ade3e9788f`
+
+## Анализ от 2026-08-14
+
+- **Диапазон коммитов:** `d8f455d6942280cce2c8a93795515494d4b9e231` .. `249d8faa3447427665185a900926d048213d2ac7` (150 коммитов)
+- **Дата предыдущего анализа:** 2026-07-30
+- **Репозиторий kimi-code:** найден как `E:\Learning\kimi-code` (клонирован заново: прежняя папка `E:\Learning\kimi-code` отсутствовала, структура верифицирована — `pnpm-workspace.yaml`, `packages/kosong`, корневой `AGENTS.md`), HEAD `249d8faa3447427665185a900926d048213d2ac7` от 2026-08-14
+- **Свежесть:** свежий clone; HEAD == upstream (origin/main): да; локальных незакоммиченных изменений нет
+
+### ✅ Полезные изменения
+| Коммит | Изменение | Почему полезно | Приоритет |
+|---|---|---|---|
+| `30f56a2d2` | fix(agent-core-v2): disable SDK-internal retries that blocked cancellation. OpenAI/Anthropic SDK клиенты по умолчанию `maxRetries=2` со sleep, не наблюдающим AbortSignal — скрытые попытки невидимы движку, дублируют retry-бюджет и блокируют Ctrl+C. Клиенты строятся с `maxRetries: 0`, чтобы retryable-ошибки сразу всплывали в собственный retry-слой | Провайдер использует `new OpenAI({ apiKey, baseURL })` (src/api-client.ts:107) **без** `maxRetries: 0`, при этом имеет собственный retry-слой (`maxRetries: 1`). SDK молча делает до 2 скрытых ретраев, которые не учитывают CancellationToken и дублируют бюджет — ровно та же проблема. Добавить `maxRetries: 0` в конструктор | high |
+| `c0b61c6e5` | fix(agent-core-v2): count compaction tokens on the full-request basis — tokensBefore/tokensAfter теперь включают system prompt и non-deferred tool schemas (единый measured-anchor basis), чтобы размер контекста не «проваливался» к messages-only оценке между обменами | Провайдер оценивает токены контекста в `src/context-tracker.ts`. Стоит проверить, считается ли полный запрос (system prompt + tool schemas) или только сообщения — несогласованность даёт неверные предупреждения о пороге контекста | high |
+| `fe3cdae5f` | fix(agent-core-v2): drop interrupted thinking-only assistant messages at step settle — assistant message только с unsigned thinking (без content/tool_calls) сериализуется в сообщение без полей, и строгие gateway отклоняют запрос 400 | Провайдер при auto-continue строит partial assistant message (`buildPartialContinuationMessage`) с `reasoning_content`, но потенциально без `content` — риск 400 на строгом gateway. Проверить, что при пустом content message не отправляется «пустым» | medium |
+| `21185447f` | feat(agent-core-v2): tokenCounting service with strategy config and measured anchors | Идея выносить стратегию подсчёта токенов в конфиг и калибровать по измеренным якорям — провайдер сейчас использует грубую эвристику chars/3.5 | low |
+
+### 💡 Полезные промпты / инструкции
+| Файл | Что содержит | Почему полезно |
+|---|---|---|
+| `AGENTS.md` (корневой, kimi-code) | Coding rules: optional-свойства объектов передавать `undefined` напрямую (не через conditional spread); тип optional не дублировать `| undefined`; внутренние методы с одним параметром не оборачивать в options-объект ради стиля; тесты добавлять в существующий файл компонента, а не плодить новые файлы; «код, а не документация — источник истины» | Набор TypeScript best-practices, прямо применимых к провайдеру при рефакторингах и новых правках |
+
+### ❌ Нерелевантные изменения
+| Коммит | Изменение | Почему не применимо |
+|---|---|---|
+| `packages/kosong` — изменений нет в диапазоне | LLM/провайдер-абстракция не менялась | Контракт chat-completions/SSE/usage/ошибки на уровне kosong стабилен — для провайдера API-поверхность не изменилась |
+| `249d8faa3`, `cb30a7799`, `eb72aebee`, `325913a53`, `619564dcf`, `510fbe7ec`, `26a37f30a`, `071b6a50d`, `6f1cd7ca2` и др. | kap-server: interaction ids, /tasks поля, лимиты экспорта, WebSocket heartbeat, REST envelope, v2 sessions API, message history | Серверный транспорт и сессионный слой; провайдер ходит напрямую в api.kimi.com по sk-ключу |
+| `6be26978b`, `c9bfe8b2c`, `101c4d199`, `7b2784b9b`, `af43c5226`, `98ee35afd` | subagent model pool, session titles, custom agent identity, subagent UI | Внутренняя модель агента CLI; у провайдера tool-цикл ведёт Copilot Chat |
+| `0abcd00f7`, `ec84a6f9a`, `68ba740eb`, `ef6108400` | Computer Use, WebBridge, pi-tui, fullscreen tui_mode | Возможности CLI/TUI, вне chat API |
+| `4a93f70aa`, `102984aa6`, `2ee6e4312`, `437a1b8ba`, `0b2e803d5`, `96f77fe39`, `74c321e4c`, `c32e661fa` | OAuth, MCP auth/status/structuredContent | Провайдер аутентифицируется напрямую `sk-kimi-`, MCP не использует |
+| `7cd64766c`, `119a33f7f`, `f412e105b`, `1328b3203`, `75395f6ab`, `e6a655e10`, `8c766a6c3`, `1414d4602` и др. | minidb, transcript, ACP server, DI/L3/Feature-архитектура agent-core-v2 | Внутренняя архитектура движка агента |
+| `5912d4c7d`, `e3570280b` | file-watcher fixes (Windows drive-root/UNC; chokidar fd-бюджет) | Провайдер не владеет file watcher'ом — это делает VS Code; проблемы chokidar/fd к расширению неприменимы |
+| `f8a88c1bd`, `d9ec566e5`, `dc8db90cd`, `476787fec`, `51ef78b8c`, `2a4990182`, `c60e3e301` и др. | docs/changelog sync, release-рутина, документация | Релизная рутина kimi-code |
+
+### ❓ Требует решения пользователя
+| Коммит | Изменение | Вопрос |
+|---|---|---|
+| `30f56a2d2` | SDK-internal retries (`maxRetries: 0`) | Провайдер уже имеет собственный retry-слой. Установить ли `maxRetries: 0` у OpenAI-клиента сейчас (устраняет скрытые ретраи + ускоряет отмену), или текущее поведение оставить? Риск: собственный retry-слой начнёт обрабатывать те 429/5xx, которые раньше молча поглощал SDK |
+
+### 📋 План внедрения
+1. (по решению выше) `src/api-client.ts:107` → `new OpenAI({ apiKey, baseURL, maxRetries: 0 })` → риск: учащение видимых ошибок на transient 429/5xx, которые теперь пойдут в собственный retry-policy → проверить unit-тестами `src/test/api-client.test.ts` и вручную на 429.
+2. `src/context-tracker.ts` → проверить, включает ли оценка токенов system prompt + tool schemas; при расхождении — привести к full-request basis как в `c0b61c6e5` → риск: сдвиг пороговых предупреждений → проверить `src/test/context-tracker.test.ts`.
+3. `src/provider-helpers.ts` (`buildPartialContinuationMessage`) → при пустом видимом `content` не отправлять assistant message, несущий только `reasoning_content` → риск: 400 от строгого gateway → проверить unit-тестами в `src/test/provider-messages.test.ts`.
+
+**Следующий анализ начинать с:** `249d8faa3447427665185a900926d048213d2ac7`
+
 ## Анализ от 2026-07-30
 
 - **Диапазон коммитов:** `f8ec3d1656326eecc2bc2fb6a1163d351bb596cc` .. `d8f455d6942280cce2c8a93795515494d4b9e231` (14 коммитов)
