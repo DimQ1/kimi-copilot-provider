@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { convertMessages, extractTextContent, stripImagesToMarkers, buildPartialContinuationMessage, isSupportedImageMimeType, MAX_IMAGE_PAYLOAD_BYTES } from '../provider-helpers';
+import { convertMessages, extractTextContent, stripImagesToMarkers, buildPartialContinuationMessage, isSupportedImageMimeType, MAX_IMAGE_PAYLOAD_BYTES, MAX_TOOL_RESULT_CHARS, truncateToolResult } from '../provider-helpers';
 import type { KimiRequest } from '../types';
 
 suite('convertMessages', () => {
@@ -116,6 +116,61 @@ suite('convertMessages', () => {
         const result = convertMessages(messages);
         assert.strictEqual(result.length, 2);
         assert.ok(result.every((m) => m.role === 'user'));
+    });
+
+    test('truncates oversized tool results with a marker', () => {
+        // Copilot Chat does not cap tool output; a runaway result must not push
+        // the request body into the 2 MiB API cap (kimi-code commit 4b044926e).
+        const bigOutput = 'x'.repeat(MAX_TOOL_RESULT_CHARS + 5000);
+        const messages = [
+            vscode.LanguageModelChatMessage.Assistant([
+                new vscode.LanguageModelToolCallPart('call-big', 'runBuild', {}),
+            ]),
+            vscode.LanguageModelChatMessage.User([
+                new vscode.LanguageModelToolResultPart('call-big', [
+                    new vscode.LanguageModelTextPart(bigOutput),
+                ]),
+            ]),
+        ];
+
+        const result = convertMessages(messages);
+        assert.strictEqual(result.length, 2);
+        const toolMessage = result[1];
+        assert.strictEqual(toolMessage.role, 'tool');
+        const content = toolMessage.content as string;
+        assert.ok(content.length < bigOutput.length, 'content must be truncated');
+        assert.ok(content.startsWith('x'.repeat(100)), 'head of the output is preserved');
+        assert.match(content, /truncated: 5000 characters omitted/);
+    });
+
+    test('keeps tool results within the budget untouched', () => {
+        const messages = [
+            vscode.LanguageModelChatMessage.Assistant([
+                new vscode.LanguageModelToolCallPart('call-ok', 'getWeather', {}),
+            ]),
+            vscode.LanguageModelChatMessage.User([
+                new vscode.LanguageModelToolResultPart('call-ok', [
+                    new vscode.LanguageModelTextPart('Sunny'),
+                ]),
+            ]),
+        ];
+        const result = convertMessages(messages);
+        assert.strictEqual(result[1].content, 'Sunny');
+    });
+});
+
+suite('truncateToolResult', () => {
+    test('returns short content unchanged', () => {
+        assert.strictEqual(truncateToolResult('short'), 'short');
+        assert.strictEqual(truncateToolResult('a'.repeat(MAX_TOOL_RESULT_CHARS)), 'a'.repeat(MAX_TOOL_RESULT_CHARS));
+    });
+
+    test('truncates at the budget and reports the omitted count', () => {
+        const content = 'b'.repeat(MAX_TOOL_RESULT_CHARS + 42);
+        const truncated = truncateToolResult(content);
+        assert.ok(truncated.startsWith('b'.repeat(MAX_TOOL_RESULT_CHARS)));
+        assert.match(truncated, /42 characters omitted/);
+        assert.match(truncated, new RegExp(`${MAX_TOOL_RESULT_CHARS}-character budget`));
     });
 });
 

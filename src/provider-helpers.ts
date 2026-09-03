@@ -116,7 +116,9 @@ export function convertMessages(
                 }
                 toolResults.push({
                     callId: part.callId,
-                    content: toolContentParts.length > 0 ? toolContentParts.join('\n') : JSON.stringify(part.content),
+                    content: truncateToolResult(
+                        toolContentParts.length > 0 ? toolContentParts.join('\n') : JSON.stringify(part.content),
+                    ),
                 });
             }
         }
@@ -216,6 +218,28 @@ export const SUPPORTED_IMAGE_MIME_TYPES = new Set([
 ]);
 /** Keep base64 image expansion below the API body cap and avoid large temporary strings. */
 export const MAX_IMAGE_PAYLOAD_BYTES = Math.floor(DEFAULT_MAX_BODY_BYTES * 0.75);
+
+/**
+ * Per-tool-result character budget. Copilot Chat does not cap tool output, so
+ * a single runaway result (build log, test dump, huge file read) can push the
+ * request body straight into the 2 MiB API cap. Truncating with a marker keeps
+ * the head of the output — usually enough for the model to continue — and
+ * mirrors kimi-code's unified tool-result budget (commit 4b044926e: 50k chars
+ * per tool result at the single model-context decision point).
+ */
+export const MAX_TOOL_RESULT_CHARS = 50_000;
+
+/** Truncates a tool result to {@link MAX_TOOL_RESULT_CHARS}, appending a marker. */
+export function truncateToolResult(content: string): string {
+    if (content.length <= MAX_TOOL_RESULT_CHARS) {
+        return content;
+    }
+    const omitted = content.length - MAX_TOOL_RESULT_CHARS;
+    return (
+        content.slice(0, MAX_TOOL_RESULT_CHARS) +
+        `\n[... truncated: ${omitted} characters omitted (tool result exceeded the ${MAX_TOOL_RESULT_CHARS}-character budget)]`
+    );
+}
 
 export function isSupportedImageMimeType(mimeType: string): boolean {
     return SUPPORTED_IMAGE_MIME_TYPES.has(mimeType.toLowerCase());

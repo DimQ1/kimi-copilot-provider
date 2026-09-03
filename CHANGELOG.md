@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.7] - 2026-09-03
+
+### Fixed
+
+- **Cancelling a request now aborts the retry backoff wait too**: previously the backoff sleep resolved early on cancellation but the retry attempt still fired into the dead session, wasting a request. Cancellation is now re-checked after every backoff wait (transient error, degraded media, and context overflow paths), so no retry attempt fires once the user cancels (mirrors kimi-code commit `e6a302b31`: abort stays effective during backoff waits).
+
+### Changed
+
+- **Oversized tool results are truncated to a 50,000-character budget** with a clear `[... truncated: N characters omitted]` marker. Copilot Chat does not cap tool output, so a single runaway result (build log, test dump, huge file read) could push the request body straight into the 2 MiB API cap; the head of the output is preserved so the model can usually continue (mirrors kimi-code's unified tool-result budget, commit `4b044926e`).
+
 ## [1.11.6] - 2026-08-21
 
 ### Fixed

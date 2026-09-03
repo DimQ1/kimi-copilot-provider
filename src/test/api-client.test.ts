@@ -108,4 +108,75 @@ suite('retry progress reporting', () => {
 		await assert.rejects(() => client.chat({ ...emptyRequest, stream: false }, noopToken));
 		assert.deepStrictEqual(retries, []);
 	});
+
+	test('aborts during the backoff wait instead of firing the retry attempt', async () => {
+		// Mirrors kimi-code commit e6a302b31: abort must stay effective during
+		// backoff waits — a retry attempt fired into a cancelled session would
+		// waste a request and report a spurious error.
+		let cancel: () => void = () => {};
+		const token = {
+			isCancellationRequested: false,
+			onCancellationRequested: (listener: () => void) => {
+				cancel = () => {
+					token.isCancellationRequested = true;
+					listener();
+				};
+				return { dispose: () => {} };
+			},
+		} as unknown as vscode.CancellationToken;
+
+		const client = new KimiApiClient('sk-test', 'https://api.kimi.com/coding/v1/chat/completions', {
+			timeoutMs: 5000,
+			maxRetries: 3,
+			retryBaseDelayMs: 60000,
+			retryMaxDelayMs: 60000,
+		});
+
+		let callCount = 0;
+		stubCreate(client, () => {
+			callCount++;
+			throw new OpenAI.APIError(429, { message: 'rate limited' }, 'rate limited', new Headers());
+		});
+
+		const chatPromise = client.chat({ ...emptyRequest, stream: false }, token);
+		// Cancel while the client is inside the 60s backoff wait.
+		setTimeout(cancel, 20);
+
+		await assert.rejects(() => chatPromise, /cancelled|rate limited/i);
+		assert.strictEqual(callCount, 1, 'no retry attempt must fire after cancellation');
+	});
+
+	test('aborts after the degraded-media backoff wait', async () => {
+		let cancel: () => void = () => {};
+		const token = {
+			isCancellationRequested: false,
+			onCancellationRequested: (listener: () => void) => {
+				cancel = () => {
+					token.isCancellationRequested = true;
+					listener();
+				};
+				return { dispose: () => {} };
+			},
+		} as unknown as vscode.CancellationToken;
+
+		const client = new KimiApiClient('sk-test', 'https://api.kimi.com/coding/v1/chat/completions', {
+			timeoutMs: 5000,
+			maxRetries: 3,
+			retryBaseDelayMs: 60000,
+			retryMaxDelayMs: 60000,
+			onRequestTooLarge: (request) => request,
+		});
+
+		let callCount = 0;
+		stubCreate(client, () => {
+			callCount++;
+			throw new OpenAI.APIError(413, { message: 'request too large' }, 'request too large', new Headers());
+		});
+
+		const chatPromise = client.chat({ ...emptyRequest, stream: false }, token);
+		setTimeout(cancel, 20);
+
+		await assert.rejects(() => chatPromise);
+		assert.strictEqual(callCount, 1, 'no degraded retry must fire after cancellation');
+	});
 });

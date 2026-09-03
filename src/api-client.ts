@@ -216,6 +216,13 @@ export class KimiApiClient {
 							reason: 'degraded-media',
 						});
 						await this.sleep(delayMs, token);
+						// The backoff sleep resolves early on cancellation — abort
+						// instead of firing the retry attempt into a dead session
+						// (kimi-code commit e6a302b31: abort stays effective during
+						// backoff waits).
+						if (token.isCancellationRequested) {
+							throw this.translateError(err);
+						}
 						continue;
 					}
 				}
@@ -234,6 +241,9 @@ export class KimiApiClient {
 							reason: 'context-overflow',
 						});
 						await this.sleep(delayMs, token);
+						if (token.isCancellationRequested) {
+							throw this.translateError(err);
+						}
 						continue;
 					}
 				}
@@ -256,6 +266,9 @@ export class KimiApiClient {
 					reason: 'transient-error',
 				});
 				await this.sleep(delayMs, token);
+				if (token.isCancellationRequested) {
+					throw this.translateError(err);
+				}
 			} finally {
 				if (!cleanupTransferred) {
 					cleanup();

@@ -3,6 +3,59 @@
 Новейшие записи сверху. Каждый анализ начинается от `<to-sha>` предыдущего.
 Подробности процесса — в агенте `.github/agents/sync-kimi-code.agent.md`.
 
+## Анализ от 2026-09-03
+
+- **Диапазон коммитов:** `30e7f62d2c2c2fdaef785c544a47d0ade3e9788f` .. `ed215c61cb54f094ee2c45dbfbe70ee997804d94` (148 коммитов, релизы 0.38.0 → 0.40.1)
+- **Дата предыдущего анализа:** 2026-08-21
+- **Репозиторий kimi-code:** найден как `E:\Learning\kimi-code`, HEAD `ed215c61cb54f094ee2c45dbfbe70ee997804d94` от 2026-09-03
+- **Свежесть:** fetch выполнен 2026-09-03; HEAD == upstream (origin/main): локальный main отстаёт на 240 коммитов, анализ вёлся по origin/main; локальных незакоммиченных изменений нет
+
+### ✅ Полезные изменения
+| Коммит | Изменение | Почему полезно | Приоритет |
+|---|---|---|---|
+| `8f2c60b32` | feat(agent-core-v2): support `openai_responses` protocol for kimi provider — зарегистрирована вторая provider-definition `kimi` поверх `openai_responses` (новый `kimiResponsesTrait`), `ProviderTypeSchema` дополнен `openai_responses`, в модельной схеме появилось поле `protocol: z.enum(['anthropic', 'openai_responses'])` | Kimi API теперь официально доступен через OpenAI Responses API (не только Chat Completions). Провайдер использует только Chat Completions (`src/api-client.ts`); Responses API — потенциальный путь для stateful-диалогов/server-side reasoning, стоит отслеживать и оценить | medium |
+| `4b044926e` | fix(agent-core-v2): spill oversized tool outputs — единая точка усечения tool-результатов (50k char бюджет на контекст модели), большие выводы выносятся в spill-файлы, в контекст идёт pointer + bounded preview | Принцип применим к провайдеру: tool-результаты из Copilot Chat могут быть огромными и быстро приближать запрос к 2 MiB body-лимиту. В `src/context-tracker.ts`/`src/provider-helpers.ts` стоит рассмотреть бюджет на размер tool-результатов (обрезка с маркером) до отправки | medium |
+| `e6a302b31` | feat(agent-core-v2): `KIMI_CODE_INFINITE_RETRY` — бесконечный retry LLM-запросов с honour Retry-After, abort во время backoff работает, context overflow исключён из infinite retry (детерминированная ошибка) | Подтверждает паттерн: abort должен пробивать backoff-ожидания, а context overflow — не retryable. Проверить в `src/api-client.ts`/`src/retry-policy.ts`, что ожидание Retry-After отменяется CancellationToken и что overflow-ошибки не уходят в retry-бюджет | low |
+| `74d9bd132` | fix(mcp): send content or structuredContent to the model, never both — итоговая политика: content выигрывает всегда, structuredContent передаётся только при пустом content (никаких size-эвристик — «нет надёжного сигнала, что structured богаче») | Если провайдер когда-либо будет форвардить MCP-результаты, дублирование content+structuredContent удваивает токены. Сейчас MCP-инструменты выполняет Copilot — напрямую неприменимо, но полезно как reference-политика сериализации tool output | low |
+
+### 💡 Полезные промпты / инструкции
+| Файл | Что содержит | Почему полезно |
+|---|---|---|
+| `1ade34517` refactor: ban JSDoc in comment-free packages | Правило: в comment-free пакетах JSDoc запрещён, самодокументируемый код вместо блоков комментариев | Согласуется с best-practice «код — источник истины»; применимо при рефакторингах провайдера |
+| `docs/en/configuration/config-files.md` (+ `providers.md`, restyle `494df61ce`) | Обновлённая документация: subagent model pool включён по умолчанию (`971a8b24c`), `default_effort` в `[secondary_model]`, precedence thinking effort для pool-bound субагентов (`ee53d84fb`) | Подтверждает модель precedence для thinking effort; актуальные значения `support_efforts`/`reasoning_effort` сверять с `src/reasoning-effort.ts` при изменениях |
+| `19413c280` + `e2e585981` docs: rename permission modes (Always Ask / Ask When Needed / Never Ask) | Переименование режимов разрешений CLI с двуязычными алиасами | Только UX-терминология CLI; к провайдеру отношения не имеет, упомянуто для полноты |
+
+### ❌ Нерелевантные изменения
+| Коммит | Изменение | Почему не применимо |
+|---|---|---|
+| `368b4b740`, `15bf58555`, `4e16f2a86`, `9a715820c`, `f4dc9ba1a`, `41f1eaed9`, `4d5147ba5`, `2102c43dc`, `243f34832`, `ffa877cfd`, `9fa1e77df`, `76c1a7a34` | Большая миграция agent-core-v2 на agent runtime / DI-архитектуру, рефакторинг system prompt | Внутренняя архитектура движка агента; контракт chat API не менялся |
+| `a02094691` | remove staleGuard (read-before-edit guard) + retired wire record types | Логика файловых инструментов CLI; провайдер файлы не редактирует |
+| `5e57618fc`, `a26fca784` | sessions without valid models, model-validation removal | Управление сессиями CLI; провайдер валидирует модели через собственный `/models` каталог (`src/models-client.ts`) |
+| `971a8b24c`, `ee53d84fb`, `bd5e32f68` | secondary-model pool (subagent model pool out of experimental, default_effort precedence) | Модельный пул субагентов CLI; у провайдера нет субагентов — tool-цикл ведёт Copilot Chat |
+| `0f44537c1`, `c3bf6f9d2`, `d3b27cc77`, `15f20537c`, `ece96185e`, `8057d30af`, `b6b9b374d`, `496bb6ce4` | tower mode, swarm timeout, worker deaths | Внутренний multi-agent режим CLI |
+| `d723cc47e`, `4b9888b73`, `4e7738b73`, `71caabdc6`, `692bb0a40`, `a23ff5635`, `0f39b2cf3`, `c48858609`, `5634cb556`, `dc6028dc6`, `6595955b3`, `09858919c` | kap-server: MCP management plane, attachments, fs:suggest, task detach, workspace add-dir | Серверный транспорт kimi-code; провайдер ходит напрямую в api.kimi.com |
+| `7de7b18ee`, `cd7c97b37`, `b17bd61ce`, `33eee4260`, `9c37feb47`, `052e98ec1`, `ff7ed1cc8`, `742e1197a`, `9d2304c23`, `2f1246930`, `58b74cfea`, `f143130c0` | wire journal self-heal/repair, session index, fork, persistence | Сессионная персистентность CLI; провайдер stateless на каждый запрос |
+| `f0a609487`, `70e35f5f8`, `411572e16`, `f34b2ecfb`, `75550c568`, `ae7a6dc6f`, `2adc6a1c6` | remote control web tunnel, vscode-расширение kimi-code, ACP server | Отдельные продуктовые поверхности kimi-code |
+| `9f866cb7f`, `0faa878f2`, `3b2fc06a9`, `379241e00`, `26dd6ce6a`, `a3b48a727`, `ed215c61c` | telemetry-рефакторинг и события | Внутренняя телеметрия CLI |
+| `2bf7ed22d`, `21f7ef64f` | OAuth /auth readiness split, login provisioning | Провайдер аутентифицируется напрямую `sk-kimi-` |
+| `ad5f0a5fa`, `0b8808a2c`, `4d7f32e1a`, `7bc5b2027`, `23921e9f2` | AGENTS.md reminders, compaction reminders, background-task notices | Управление системным промптом/памятью CLI-агента |
+| `650d12f6c`, `616d51045`, `442b56391`, `eb4cd4b38`, `b6f78f9fc`, `eb4cd4b38-revert` | file history snapshots, config.toml writeback, experimental flags | Конфигурация и снапшоты CLI |
+| `82bf0a8dd`, `b4ae7f875`, `d8317d81e`, `ca5cc7621`, `1dc34b46d`, `ea0626ad4` | git porcelain -z, Bash cwd, workspace aliases, heredoc scan, abort listeners | Инструменты CLI (Bash/Edit); у провайдера их нет |
+| `44xxxx` releases | `e27ee6089`, `52e8d19db`, `5efca0c31`, `0d45dddc5` ci: release packages; changelog sync 0.39.0–0.40.1 | Релизная рутина |
+
+### ❓ Требует решения пользователя
+| Коммит | Изменение | Вопрос |
+|---|---|---|
+| `8f2c60b32` | `openai_responses` для kimi | Провайдер работает только через Chat Completions. Оставить как есть (Responses API только для OAuth-catalog моделей в kimi-code и не подтверждён для `api.kimi.com/coding/v1`), или добавить экспериментальную поддержку Responses API? Риск: неподдерживаемый endpoint на coding-тарифе |
+| `4b044926e` | Бюджет 50k chars на tool-результат | Добавить ли в провайдер обрезку oversized tool-результатов (с маркером усечения) до сборки запроса? Copilot Chat сам не ограничивает размер tool output — большой вывод может упереться в 2 MiB body-лимит. Риск: потеря хвоста tool-вывода, который мог быть нужен модели |
+
+### 📋 План внедрения
+1. (по решению) `src/api-client.ts` + `src/retry-policy.ts` → проверить, что backoff-ожидание Retry-After прерывается CancellationToken (паттерн из `e6a302b31`), а context-overflow ошибки не retryable → риск: изменение поведения отмены → проверить `src/test/provider-retry.test.ts`.
+2. (по решению) `src/provider-helpers.ts` → добавить бюджет на размер tool-результатов (например, 50k chars) с маркером усечения, до оценки контекста в `src/context-tracker.ts` → риск: усечение нужных данных → проверить `src/test/provider-messages.test.ts` и `src/test/context-tracker.test.ts`.
+3. Зафиксировать наблюдение: kimi-code поддерживает `openai_responses` для kimi (`8f2c60b32`) — при появлении Responses API на coding-endpoint оценить поддержку в провайдере отдельной задачей.
+
+**Следующий анализ начинать с:** `ed215c61cb54f094ee2c45dbfbe70ee997804d94`
+
 ## Анализ от 2026-08-21
 
 - **Диапазон коммитов:** `249d8faa3447427665185a900926d048213d2ac7` .. `30e7f62d2c2c2fdaef785c544a47d0ade3e9788f` (92 коммита)
