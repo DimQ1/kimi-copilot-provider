@@ -27,9 +27,10 @@ K3 uses `kimi-k3`, up to 1M context, `max_completion_tokens`, and `reasoning_eff
 
 | Picker ID | API Model | Context | Notes |
 |---|---|---|---|
-| `kimi-k3` | `kimi-k3` | 1M (512K fallback before the /models catalog loads) | Native vision, tool calling, reasoning effort; **limited only by the 2 MiB request body** |
-| `kimi-k2.7-code` | `kimi-k2.7-code` | 256K | Default coding model, thinking required |
-| `kimi-k2.7-code-highspeed` | `kimi-k2.7-code-highspeed` | 256K | Faster output (~180 T/s) |
+| `kimi-k3` | `k3` | 1M (512K fallback before the /models catalog loads) | Native vision, tool calling, reasoning effort; **limited only by the 2 MiB request body** |
+| `kimi-k3-256k` | `k3-256k` | 256K | K3 in a 256K window, cheaper token consumption; reasoning effort |
+| `kimi-k2.8` | `kimi-for-coding` | 1M (server catalog) | **Default.** K2.8 Preview — the `kimi-for-coding` alias serves it since 2026-09 (it used to serve K2.7 Code); native vision, reasoning effort low / high / max, `requestPolicy: 'k3'` |
+| `kimi-k2.7-code-highspeed` | `kimi-for-coding-highspeed` | 256K | Faster output (~180 T/s) |
 | `kimi-k2.6` | `kimi-k2.6` | 256K | Multimodal + thinking |
 | `kimi-k2.5` | `kimi-k2.5` | 256K | Multimodal + thinking |
 
@@ -86,14 +87,10 @@ Use `kimiCopilot.modelConfigs` to override settings per picker model. Example:
 ```json
 {
   "kimiCopilot.modelConfigs": {
-    "kimi-k2.7-code": {
-      "maxInputTokens": 256000,
+    "kimi-k2.8": {
+      "maxInputTokens": 1048576,
       "maxOutputTokens": 32768,
-      "temperature": 1.0,
-      "topP": 0.95,
-      "presencePenalty": 0.0,
-      "frequencyPenalty": 0.0,
-      "thinking": { "type": "enabled" }
+      "reasoningEffort": "max"
     }
   }
 }

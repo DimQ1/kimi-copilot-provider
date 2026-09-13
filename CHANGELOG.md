@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.8] - 2026-09-13
+
+### Added
+
+- **Kimi K2.8 Preview support** (`kimi-k2.8`): the Kimi Code API's `kimi-for-coding` alias now serves K2.8 Preview, so the picker entry wired to that alias (`kimi-k2.7-code`) is retired and replaced. The new entry mirrors the catalog the API returns for the alias — 1M context, native vision, `reasoning_effort` low / high / max with a server default of `max` — and uses the K3 request contract (`max_completion_tokens` + `reasoning_effort`) because the K2.x policy cannot express effort levels. It is now the default `kimiCopilot.model`.
+- **Structured `reasoning_details` are read and round-tripped**: when a response carries `reasoning_details: [{ index, type: "summary" | "encrypted", … }]` instead of a plain reasoning string, the summaries are streamed as thinking and the items are echoed back on the Partial Mode continuation message alongside `reasoning_content`, so an auto-continued reply resumes with the model's own chain of thought (mirrors kimi-code commit `a0191da44`).
+
+### Changed
+
+- **BMP, HEIC, and HEIF images are accepted** in addition to PNG/JPEG/GIF/WebP, matching what the Kimi API takes; the rejection message now lists the full set. HEIC matters in practice because macOS and iOS screenshots use that format (mirrors kimi-code commit `80480c01d`).
+
 ## [1.11.7] - 2026-09-03
 
 ### Fixed

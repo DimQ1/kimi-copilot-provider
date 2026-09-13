@@ -9,9 +9,10 @@ VS Code extension that registers **Kimi K3 and K2.x** models as a custom languag
 
 | Picker ID | API Model | Context | Notes |
 |---|---|---|---|
-| `kimi-k3` | `kimi-k3` | Up to 1M | Native vision, tool calling, reasoning effort |
-| `kimi-k2.7-code` | `kimi-k2.7-code` | 256K / 32K | Default coding model, thinking required |
-| `kimi-k2.7-code-highspeed` | `kimi-k2.7-code-highspeed` | 256K / 32K | Faster output (~180 T/s) |
+| `kimi-k3` | `k3` | Up to 1M | Native vision, tool calling, reasoning effort |
+| `kimi-k3-256k` | `k3-256k` | 256K / 32K | K3 in a 256K window, cheaper token consumption; reasoning effort |
+| `kimi-k2.8` | `kimi-for-coding` | 1M / 32K | **Default.** K2.8 Preview: the `kimi-for-coding` alias serves K2.8 since 2026-09; native vision, reasoning effort low / high / max |
+| `kimi-k2.7-code-highspeed` | `kimi-for-coding-highspeed` | 256K / 32K | Faster output (~180 T/s) |
 | `kimi-k2.6` | `kimi-k2.6` | 256K / 32K | Multimodal + thinking |
 | `kimi-k2.5` | `kimi-k2.5` | 256K / 32K | Multimodal + thinking |
 
@@ -44,7 +45,7 @@ Or open VS Code Settings (`Ctrl+,`) and search for `kimiCopilot`:
 
 | Setting | Default | Description |
 |---|---|---|
-| `kimiCopilot.model` | `kimi-k2.7-code` | Default Kimi model ID used in chat |
+| `kimiCopilot.model` | `kimi-k2.8` | Default Kimi model ID used in chat |
 | `kimiCopilot.endpoint` | `https://api.kimi.com/coding/v1/chat/completions` | API endpoint |
 | `kimiCopilot.baseUrl` | `https://api.kimi.com` | Base URL for the Kimi API |
 | `kimiCopilot.temperature` | `1.0` | Sampling temperature for K2.x; K3 omits this fixed parameter |

@@ -5,7 +5,13 @@
 import * as vscode from 'vscode';
 import OpenAI from 'openai';
 import { UsageTracker, hasUsage } from './usage';
-import { ReasoningKeyDialect } from './reasoning-key';
+import {
+    extractReasoningDetails,
+    mergeReasoningDetails,
+    reasoningDetailsText,
+    ReasoningKeyDialect,
+    type ReasoningDetailsElement,
+} from './reasoning-key';
 import {
     formatThinkingAsText,
     parseToolCallArguments,
@@ -34,6 +40,13 @@ export interface StreamOutcome extends StreamTiming {
     content: string;
     /** All reasoning/thinking content streamed in this attempt. */
     reasoningContent: string;
+    /**
+     * Structured reasoning (summary + encrypted blobs) when the model speaks
+     * the `reasoning_details` dialect, sorted by wire index. Echoed back on a
+     * Partial Mode continuation so the model resumes with its own chain of
+     * thought intact.
+     */
+    reasoningDetails: ReasoningDetailsElement[];
     /** Whether any tool-call deltas were observed (never auto-continued). */
     hadToolCalls: boolean;
 }
@@ -68,9 +81,19 @@ export async function completeOpenAIResponse(
         return;
     }
 
-    // Reasoning / thinking content — use dialect-aware detection across all known keys
+    // Reasoning / thinking content — structured `reasoning_details` first
+    // (newer Kimi models), then the plain-string dialect across all known keys.
     const rawMsg = message as unknown as Record<string, unknown>;
-    const reasoningText = reasoningDialect.observe(rawMsg);
+    const details = extractReasoningDetails(rawMsg);
+    let reasoningText: string | undefined;
+    if (details !== undefined && details.length > 0) {
+        outputChannel.debug(
+            `Structured reasoning_details in non-streaming response (${details.length} elements)`,
+        );
+        reasoningText = reasoningDetailsText(details) || undefined;
+    } else {
+        reasoningText = reasoningDialect.observe(rawMsg);
+    }
     if (reasoningText) {
         outputChannel.debug(`Reasoning in non-streaming response (${reasoningText.length} chars, key: ${reasoningDialect.outboundKey()})`);
         const reported = tryReportThinkingPart(progress, reasoningText);
@@ -123,6 +146,7 @@ export async function streamOpenAIResponse(
     let finishReason: string | null = null;
     let accumulatedContent = '';
     let accumulatedReasoning = '';
+    let reasoningDetails: ReasoningDetailsElement[] = [];
     let hadToolCalls = false;
     const usageAccumulator = new StreamingUsageAccumulator();
 
@@ -198,10 +222,23 @@ export async function streamOpenAIResponse(
 
             const delta = choice.delta as Record<string, unknown>;
 
-            // Reasoning / thinking content — dialect-aware detection across all known keys
-            const reasoningText = reasoningDialect.observe(delta);
-            if (reasoningText) {
-                handleReasoningDelta(reasoningText);
+            // Reasoning / thinking content — structured `reasoning_details`
+            // first (newer Kimi models), then the plain-string dialect across
+            // all known keys. Details are accumulated so a Partial Mode
+            // continuation can echo the encrypted blobs back.
+            const details = extractReasoningDetails(delta);
+            if (details !== undefined && details.length > 0) {
+                reasoningDetails = mergeReasoningDetails(reasoningDetails, details);
+                for (const element of details) {
+                    if (element.summary !== undefined && element.summary.length > 0) {
+                        handleReasoningDelta(element.summary);
+                    }
+                }
+            } else {
+                const reasoningText = reasoningDialect.observe(delta);
+                if (reasoningText) {
+                    handleReasoningDelta(reasoningText);
+                }
             }
 
             // Text content
@@ -265,6 +302,7 @@ export async function streamOpenAIResponse(
         finishReason,
         content: accumulatedContent,
         reasoningContent: accumulatedReasoning,
+        reasoningDetails,
         hadToolCalls,
     };
 }

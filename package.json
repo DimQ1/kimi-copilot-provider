@@ -2,7 +2,7 @@
   "name": "kimi-copilot-provider",
   "displayName": "Kimi Copilot Provider",
   "description": "Use Kimi K3 and K2.x models in GitHub Copilot Chat — Thinking/reasoning display, vision, tool calling, zero config. 🎁 New to Kimi? Subscribe via referral and we both get up to 1-Year Membership Credits: https://kimi-bot.com/activities/viral-referral/share?scenario=subscribe&from=share_poster&invitation_code=ZKH245",
-  "version": "1.11.7",
+  "version": "1.11.8",
   "publisher": "kimi-ext",
   "license": "MIT",
   "icon": "icon.png",
@@ -141,8 +141,8 @@
         },
         "kimiCopilot.model": {
           "type": "string",
-          "default": "kimi-k2.7-code",
-          "description": "Default Kimi model ID used in chat. Use 'kimi-k3', 'kimi-k2.7-code', 'kimi-k2.7-code-highspeed', 'kimi-k2.6', or 'kimi-k2.5'."
+          "default": "kimi-k2.8",
+          "description": "Default Kimi model ID used in chat. Use 'kimi-k3', 'kimi-k3-256k', 'kimi-k2.8', 'kimi-k2.7-code-highspeed', 'kimi-k2.6', or 'kimi-k2.5'."
         },
         "kimiCopilot.modelConfigs": {
           "type": [
@@ -150,7 +150,7 @@
             "null"
           ],
           "default": {},
-          "description": "Per-model overrides. Key is the picker model ID. Example: { \"kimi-k2.7-code\": { maxInputTokens: 256000, maxOutputTokens: 32768, temperature: 1.0, topP: 0.95, thinking: { type: \"enabled\" }, systemPrompt: \"...\" } }.",
+          "description": "Per-model overrides. Key is the picker model ID. Example: { \"kimi-k2.8\": { maxInputTokens: 1048576, maxOutputTokens: 32768, reasoningEffort: \"max\", systemPrompt: \"...\" } }.",
           "additionalProperties": {
             "type": "object",
             "properties": {

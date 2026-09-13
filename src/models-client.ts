@@ -186,7 +186,9 @@ export async function fetchKimiModels(
 const API_TO_PICKER_ID: Readonly<Record<string, string>> = {
 	'k3': 'kimi-k3',
 	'k3-256k': 'kimi-k3-256k',
-	'kimi-for-coding': 'kimi-k2.7-code',
+	// The `kimi-for-coding` alias is the coding model of the day; since
+	// 2026-09 the API returns it with displayName "K2.8 Preview".
+	'kimi-for-coding': 'kimi-k2.8',
 	'kimi-for-coding-highspeed': 'kimi-k2.7-code-highspeed',
 };
 

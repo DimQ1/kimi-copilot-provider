@@ -10,7 +10,7 @@ import { getRequestPolicy, detectRequestPolicy } from './request-policy';
 import { transliterateMessages } from './transliterate';
 import { UsageTracker } from './usage';
 import { ModelRegistry } from './model-registry';
-import { ReasoningKeyDialect } from './reasoning-key';
+import { mergeReasoningDetails, ReasoningKeyDialect, type ReasoningDetailsElement } from './reasoning-key';
 import { normalizeToolCallIds } from './tool-call-id';
 import type { KimiMessage, KimiRequest, KimiTool } from './types';
 import {
@@ -572,6 +572,7 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
             let continuationCount = 0;
             let continuationContent = '';
             let continuationReasoning = '';
+            let continuationDetails: ReasoningDetailsElement[] = [];
 
             for (;;) {
                 const chatResult = await apiClient.chat(request, token);
@@ -653,6 +654,7 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                 continuationCount++;
                 continuationContent += outcome.content;
                 continuationReasoning += outcome.reasoningContent;
+                continuationDetails = mergeReasoningDetails(continuationDetails, outcome.reasoningDetails);
                 this.outputChannel.info(
                     `Auto-continue ${continuationCount}/${maxContinuations}: reply truncated by output budget — resuming via Partial Mode (${continuationContent.length} chars retained as prefix).`,
                 );
@@ -660,7 +662,7 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
                     ...request,
                     messages: [
                         ...request.messages,
-                        buildPartialContinuationMessage(continuationContent, continuationReasoning),
+                        buildPartialContinuationMessage(continuationContent, continuationReasoning, continuationDetails),
                     ],
                 };
             }

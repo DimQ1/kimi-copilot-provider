@@ -6,6 +6,10 @@
 
 import * as vscode from 'vscode';
 import { DEFAULT_MAX_BODY_BYTES, formatBytes } from './context-tracker';
+import {
+    reasoningDetailsToWire,
+    type ReasoningDetailsElement,
+} from './reasoning-key';
 import type { KimiContentPart, KimiMessage, KimiToolCall } from './types';
 
 // Re-exports (single source of truth lives in the dedicated modules).
@@ -71,7 +75,7 @@ export function convertMessages(
                         // Refuse formats the API rejects — forwarding them would
                         // poison the session with a repeating 400 on every turn.
                         throw new vscode.LanguageModelError(
-                            `Unsupported image format "${part.mimeType}". The Kimi API accepts only PNG, JPEG, GIF, and WebP. Convert the image and try again.`,
+                            `Unsupported image format "${part.mimeType}". The Kimi API accepts PNG, JPEG, GIF, WebP, BMP, HEIC, and HEIF. Convert the image and try again.`,
                         );
                     }
                     imagePayloadBytes += part.data.byteLength;
@@ -205,9 +209,14 @@ function isLanguageModelDataPart(
 
 /**
  * Image MIME types the Kimi API accepts. Formats outside this list (AVIF,
- * HEIC, BMP, TIFF, ICO) are rejected by the API with HTTP 400 — and because
- * the image stays in the chat history, the 400 repeats on every later turn,
- * poisoning the session. Mirrors kimi-code commit db61c9e2d: refuse early.
+ * TIFF, ICO) are rejected by the API with HTTP 400 — and because the image
+ * stays in the chat history, the 400 repeats on every later turn, poisoning
+ * the session. Refuse early.
+ *
+ * BMP/HEIC/HEIF are accepted by Kimi in addition to the baseline set
+ * (kimi-code commit 80480c01d keys the accepted MIME set by provider:
+ * Kimi gets BMP/HEIC/HEIF, every other provider keeps the baseline).
+ * HEIC matters in practice: macOS and iOS screenshots arrive in that format.
  */
 export const SUPPORTED_IMAGE_MIME_TYPES = new Set([
     'image/png',
@@ -215,6 +224,9 @@ export const SUPPORTED_IMAGE_MIME_TYPES = new Set([
     'image/jpg',
     'image/gif',
     'image/webp',
+    'image/bmp',
+    'image/heic',
+    'image/heif',
 ]);
 /** Keep base64 image expansion below the API body cap and avoid large temporary strings. */
 export const MAX_IMAGE_PAYLOAD_BYTES = Math.floor(DEFAULT_MAX_BODY_BYTES * 0.75);
@@ -249,14 +261,22 @@ export function isSupportedImageMimeType(mimeType: string): boolean {
  * Builds the partial assistant message that makes the Kimi API resume a
  * truncated reply (Partial Mode): role=assistant + partial=true with the
  * already-streamed content as the prefix. Thinking models additionally get
- * their accumulated reasoning echoed back via reasoning_content.
+ * their accumulated reasoning echoed back via reasoning_content, and models
+ * that speak the structured `reasoning_details` dialect get the summaries and
+ * the encrypted blobs back too (kimi-code commit a0191da44).
  */
-export function buildPartialContinuationMessage(content: string, reasoningContent: string): KimiMessage {
+export function buildPartialContinuationMessage(
+    content: string,
+    reasoningContent: string,
+    reasoningDetails: readonly ReasoningDetailsElement[] = [],
+): KimiMessage {
+    const wireDetails = reasoningDetailsToWire(reasoningDetails);
     return {
         role: 'assistant',
         content,
         partial: true,
         ...(reasoningContent.length > 0 ? { reasoning_content: reasoningContent } : {}),
+        ...(wireDetails.length > 0 ? { reasoning_details: wireDetails } : {}),
     };
 }
 

@@ -18,7 +18,9 @@ const DEFAULT_ENDPOINT = 'https://api.kimi.com/coding/v1/chat/completions';
 const DEFAULT_API_MODEL_IDS: Readonly<Record<string, string>> = {
 	'kimi-k3': 'k3',
 	'kimi-k3-256k': 'k3-256k',
-	'kimi-k2.7-code': 'kimi-for-coding',
+	// The coding endpoint's `kimi-for-coding` alias serves K2.8 Preview since
+	// 2026-09 — it used to serve K2.7 Code, whose picker entry was retired.
+	'kimi-k2.8': 'kimi-for-coding',
 	'kimi-k2.7-code-highspeed': 'kimi-for-coding-highspeed',
 };
 
@@ -113,7 +115,7 @@ export class ConfigurationManager {
 	}
 
 	getModel(): string {
-		return this.config.get<string>('model', 'kimi-k2.7-code');
+		return this.config.get<string>('model', 'kimi-k2.8');
 	}
 
 	/** Effective temperature for a picker model: model config > global default. */

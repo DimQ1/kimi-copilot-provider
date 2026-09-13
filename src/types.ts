@@ -2,6 +2,8 @@
  * Shared types for the Kimi Copilot extension.
  */
 
+import type { KimiReasoningDetail } from './reasoning-key';
+
 // ---- Cost/pricing metadata (mirrors DeepSeek's shape for Copilot Chat UI) ----
 
 export type PricingCurrency = 'USD' | 'CNY';
@@ -37,6 +39,14 @@ export interface KimiMessage {
 	 * chain of thought (see the Kimi Partial Mode guide).
 	 */
 	reasoning_content?: string;
+	/**
+	 * Structured reasoning echoed back alongside a partial assistant message
+	 * when the model speaks the `reasoning_details` dialect: displayable
+	 * summaries plus the opaque `encrypted` blobs the model needs to resume
+	 * its own chain of thought. Sent together with `reasoning_content`,
+	 * matching kimi-code's OpenAI lowering (commit a0191da44).
+	 */
+	reasoning_details?: KimiReasoningDetail[];
 }
 
 export type KimiContentPart = KimiTextContentPart | KimiImageContentPart;

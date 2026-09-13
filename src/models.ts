@@ -66,29 +66,39 @@ export const MODELS: ModelDefinition[] = [
 		singleRequestLimit: 262144,
 	},
 	{
-		id: 'kimi-k2.7-code',
-		name: 'Kimi K2.7 Code',
+		// Replaces the retired `kimi-k2.7-code` picker entry: the Kimi Code API's
+		// `kimi-for-coding` alias — which that entry was wired to — now serves
+		// K2.8 Preview. Metadata below mirrors the catalog the API returns for
+		// that alias (verified against the extension's cached /models payload on
+		// 2026-09-13): 1M context, vision + video input, reasoning always on,
+		// efforts low/high/max with a server default of "max".
+		//
+		// Request policy is "k3" (max_completion_tokens + reasoning_effort, K2.x
+		// sampling parameters omitted) because the model declares effort levels,
+		// which the K2 policy cannot express. To be confirmed by live probing.
+		id: 'kimi-k2.8',
+		name: 'Kimi K2.8 Preview',
 		family: 'kimi',
-		version: 'kimi-k2.7-code',
-		detail: 'Most capable coding model (256K context, thinking enabled)',
-		maxInputTokens: 256000,
+		version: 'kimi-k2.8',
+		detail: 'K2.8 Preview — served by the Kimi Code API as kimi-for-coding (1M context, native vision, reasoning effort low / high / max)',
+		maxInputTokens: 1048576,
 		maxOutputTokens: 32768,
 		capabilities: {
 			toolCalling: true,
-			imageInput: false,
+			imageInput: true,
 			thinking: true,
 		},
-		requestPolicy: 'k2',
+		requestPolicy: 'k3',
 		defaults: {
-			temperature: 1.0,
-			topP: 0.95,
-			thinking: { type: 'enabled' },
+			reasoningEffort: 'max',
+			requestPolicy: 'k3',
 		},
-		pricing: {
-			USD: { cacheHitInput: 0.19, cacheMissInput: 0.95, output: 4.00 },
-			CNY: { cacheHitInput: 1.33, cacheMissInput: 6.65, output: 28.00 },
-		},
-		priceCategory: 'low',
+		reasoningEfforts: ['low', 'high', 'max'],
+		// No per-token pricing is published for the Preview, and the /models
+		// catalog does not carry any, so only the cost category is set.
+		priceCategory: 'medium',
+		singleRequestLimit: 1048576,
+		multiTierContext: { default: 1048576, allegretto: 1048576 },
 	},
 	{
 		id: 'kimi-k2.7-code-highspeed',

@@ -4,6 +4,105 @@ import { StreamingToolCallAccumulator, MAX_STREAM_TOOL_CALLS, MAX_STREAM_TOOL_AR
 import { StreamingUsageAccumulator } from '../streaming-usage';
 import { formatThinkingAsText, tryReportThinkingPart, parseToolCallArguments } from '../thinking-parts';
 import { buildKimiRequest } from '../request-policy';
+import type OpenAI from 'openai';
+import { streamOpenAIResponse } from '../response-streaming';
+import { ReasoningKeyDialect } from '../reasoning-key';
+import { UsageTracker } from '../usage';
+
+function streamingHarness(): {
+    reported: vscode.LanguageModelResponsePart[];
+    progress: vscode.Progress<vscode.LanguageModelResponsePart>;
+    outputChannel: vscode.LogOutputChannel;
+    usageTracker: UsageTracker;
+    token: vscode.CancellationToken;
+} {
+    const reported: vscode.LanguageModelResponsePart[] = [];
+    const progress = {
+        report: (part: vscode.LanguageModelResponsePart): void => {
+            reported.push(part);
+        },
+    } as unknown as vscode.Progress<vscode.LanguageModelResponsePart>;
+    const outputChannel = {
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+    } as unknown as vscode.LogOutputChannel;
+    const memento = {
+        get: () => undefined,
+        update: async () => undefined,
+        keys: () => [],
+    } as unknown as vscode.Memento;
+    const token = {
+        isCancellationRequested: false,
+        onCancellationRequested: () => ({ dispose: () => undefined }),
+    } as unknown as vscode.CancellationToken;
+    return { reported, progress, outputChannel, usageTracker: new UsageTracker(memento), token };
+}
+
+function streamOf(chunks: readonly unknown[]): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
+    return (async function* () {
+        for (const chunk of chunks) {
+            yield chunk as OpenAI.Chat.ChatCompletionChunk;
+        }
+    })();
+}
+
+suite('streaming structured reasoning_details', () => {
+    test('reports summaries as thinking and carries encrypted blobs to the outcome', async () => {
+        const { reported, progress, outputChannel, usageTracker, token } = streamingHarness();
+        const outcome = await streamOpenAIResponse(
+            streamOf([
+                { choices: [{ delta: { reasoning_details: [{ index: 0, type: 'summary', summary: 'step one ' }] } }] },
+                {
+                    choices: [{
+                        delta: {
+                            reasoning_details: [
+                                { index: 0, summary: 'continued' },
+                                { index: 1, type: 'encrypted', encrypted: 'blob' },
+                            ],
+                        },
+                    }],
+                },
+                { choices: [{ delta: { content: 'answer' }, finish_reason: 'stop' }] },
+            ]),
+            progress,
+            token,
+            outputChannel,
+            usageTracker,
+            new ReasoningKeyDialect(),
+            new AbortController().signal,
+        );
+
+        assert.strictEqual(outcome.content, 'answer');
+        assert.strictEqual(outcome.reasoningContent, 'step one continued');
+        assert.deepStrictEqual(outcome.reasoningDetails, [
+            { index: 0, summary: 'step one continued', encrypted: undefined },
+            { index: 1, summary: undefined, encrypted: 'blob' },
+        ]);
+        assert.ok(reported.length > 0, 'reasoning must be reported to the Chat UI');
+    });
+
+    test('still handles the plain-string reasoning dialect', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        const outcome = await streamOpenAIResponse(
+            streamOf([
+                { choices: [{ delta: { reasoning_content: 'plain ' } }] },
+                { choices: [{ delta: { reasoning_content: 'thinking' } }] },
+                { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] },
+            ]),
+            progress,
+            token,
+            outputChannel,
+            usageTracker,
+            new ReasoningKeyDialect(),
+            new AbortController().signal,
+        );
+
+        assert.strictEqual(outcome.reasoningContent, 'plain thinking');
+        assert.deepStrictEqual(outcome.reasoningDetails, []);
+    });
+});
 
 suite('streaming tool-call accumulator', () => {
     test('reassembles fragmented calls by index and preserves JSON arguments', () => {
@@ -129,7 +228,7 @@ suite('thinking / reasoning display', () => {
         );
 
         // In test env (which doesn't have proposals enabled), it falls back
-        if ((vscode as any).LanguageModelThinkingPart) {
+        if ((vscode as unknown as Record<string, unknown>).LanguageModelThinkingPart) {
             assert.strictEqual(result, true);
             assert.strictEqual(reported.length, 1);
         } else {
@@ -141,7 +240,7 @@ suite('thinking / reasoning display', () => {
 
     test('buildKimiRequest for K2.x sends thinking when enabled', () => {
         const request = buildKimiRequest({
-            model: 'kimi-k2.7-code',
+            model: 'kimi-for-coding-highspeed',
             messages: [{ role: 'user', content: 'hi' }],
             stream: true,
             requestPolicy: 'k2',

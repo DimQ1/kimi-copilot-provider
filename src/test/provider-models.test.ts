@@ -4,14 +4,20 @@ import { buildKimiRequest } from '../request-policy';
 import { resolveReasoningEffort, resolveReasoningEffortFromOptions } from '../reasoning-effort';
 import { MODELS, toChatInfo } from '../models';
 import { applyServerModels, MAX_SERVER_MODELS, sanitizeServerModels } from '../models-client';
-import { ReasoningKeyDialect } from '../reasoning-key';
+import {
+    extractReasoningDetails,
+    mergeReasoningDetails,
+    reasoningDetailsText,
+    reasoningDetailsToWire,
+    ReasoningKeyDialect,
+} from '../reasoning-key';
 import { getDefaultApiModelId } from '../config';
 
 suite('Kimi K3 model', () => {
     test('maps picker ids to official Kimi Code API ids', () => {
         assert.strictEqual(getDefaultApiModelId('kimi-k3'), 'k3');
         assert.strictEqual(getDefaultApiModelId('kimi-k3-256k'), 'k3-256k');
-        assert.strictEqual(getDefaultApiModelId('kimi-k2.7-code'), 'kimi-for-coding');
+        assert.strictEqual(getDefaultApiModelId('kimi-k2.8'), 'kimi-for-coding');
         assert.strictEqual(getDefaultApiModelId('kimi-k2.7-code-highspeed'), 'kimi-for-coding-highspeed');
         assert.strictEqual(getDefaultApiModelId('custom-model'), 'custom-model');
     });
@@ -72,7 +78,7 @@ suite('Kimi K3 model', () => {
     });
 
     test('does not expose configurationSchema for non-reasoning models', () => {
-        const info = toChatInfo(MODELS.find((m) => m.id === 'kimi-k2.7-code')!, true);
+        const info = toChatInfo(MODELS.find((m) => m.id === 'kimi-k2.6')!, true);
         const schema = (info as unknown as { configurationSchema?: unknown }).configurationSchema;
         assert.strictEqual(schema, undefined);
     });
@@ -85,12 +91,92 @@ suite('Kimi K3 model', () => {
         assert.strictEqual(info.priceCategory, 'medium');
     });
 
-    test('exposes pricing metadata for K2.7 Code', () => {
-        const info = toChatInfo(MODELS.find((m) => m.id === 'kimi-k2.7-code')!, true);
-        assert.strictEqual(info.inputCost, '$0.95');
-        assert.strictEqual(info.outputCost, '$4.00');
-        assert.strictEqual(info.cacheCost, '$0.19');
+    test('exposes pricing metadata for K2.7 Code Highspeed', () => {
+        const info = toChatInfo(MODELS.find((m) => m.id === 'kimi-k2.7-code-highspeed')!, true);
+        assert.strictEqual(info.inputCost, '$1.90');
+        assert.strictEqual(info.outputCost, '$8.00');
+        assert.strictEqual(info.cacheCost, '$0.38');
         assert.strictEqual(info.priceCategory, 'low');
+    });
+});
+
+suite('Kimi K2.8 Preview model', () => {
+    test('is registered under the effort-based contract', () => {
+        const model = MODELS.find((item) => item.id === 'kimi-k2.8');
+        assert.ok(model, 'kimi-k2.8 must be in the registry');
+        assert.strictEqual(model.requestPolicy, 'k3');
+        assert.strictEqual(model.maxInputTokens, 1048576);
+        assert.strictEqual(model.maxOutputTokens, 32768);
+        assert.strictEqual(model.capabilities.imageInput, true);
+        assert.strictEqual(model.capabilities.thinking, true);
+        assert.strictEqual(model.defaults?.reasoningEffort, 'max');
+        assert.deepStrictEqual(model.reasoningEfforts, ['low', 'high', 'max']);
+        assert.strictEqual(model.singleRequestLimit, 1048576);
+        assert.deepStrictEqual(model.multiTierContext, { default: 1048576, allegretto: 1048576 });
+    });
+
+    test('retires the superseded kimi-k2.7-code picker entry', () => {
+        // The coding endpoint's `kimi-for-coding` alias used to serve K2.7 Code;
+        // keeping that entry would show two picker rows for one wire model, one
+        // of them with stale 256K / no-vision metadata.
+        assert.strictEqual(MODELS.some((m) => m.id === 'kimi-k2.7-code'), false);
+    });
+
+    test('builds a request without K2-only parameters', () => {
+        const request = buildKimiRequest({
+            model: 'kimi-for-coding',
+            messages: [{ role: 'user', content: 'hello' }],
+            stream: true,
+            requestPolicy: 'k3',
+            maxTokens: 32768,
+            temperature: 1,
+            topP: 0.95,
+            presencePenalty: 0,
+            frequencyPenalty: 0,
+            reasoningEffort: 'max',
+        });
+
+        assert.strictEqual(request.max_completion_tokens, 32768);
+        assert.strictEqual(request.reasoning_effort, 'max');
+        assert.strictEqual('max_tokens' in request, false);
+        assert.strictEqual('thinking' in request, false);
+        assert.strictEqual('temperature' in request, false);
+        assert.strictEqual('top_p' in request, false);
+    });
+
+    test('exposes the server-declared Thinking Effort levels', () => {
+        const info = toChatInfo(MODELS.find((m) => m.id === 'kimi-k2.8')!, true);
+        const schema = (info as unknown as { configurationSchema?: { properties?: { reasoningEffort?: { enum: string[] } } } }).configurationSchema;
+        assert.ok(schema);
+        assert.deepStrictEqual(schema!.properties!.reasoningEffort!.enum, ['low', 'high', 'max']);
+    });
+
+    test('layers the kimi-for-coding server entry onto it', () => {
+        const merged = applyServerModels(MODELS, [
+            {
+                id: 'kimi-for-coding',
+                contextLength: 1048576,
+                supportsReasoning: true,
+                supportsImageIn: true,
+                supportsVideoIn: true,
+                supportsToolUse: true,
+                supportsThinkingType: 'only',
+                supportEfforts: ['low', 'high', 'max'],
+                defaultEffort: 'max',
+                displayName: 'K2.8 Preview',
+            },
+        ]);
+        const k28 = merged.find((m) => m.id === 'kimi-k2.8');
+        assert.ok(k28);
+        assert.strictEqual(k28.serverContextLength, 1048576);
+        assert.deepStrictEqual(k28.capabilities, {
+            toolCalling: true,
+            imageInput: true,
+            thinking: true,
+        });
+        assert.strictEqual(k28.supportsThinkingType, 'only');
+        assert.deepStrictEqual(k28.reasoningEfforts, ['low', 'high', 'max']);
+        assert.strictEqual(k28.defaults?.reasoningEffort, 'max');
     });
 });
 
@@ -244,5 +330,84 @@ suite('reasoning key dialect', () => {
         assert.strictEqual(dialect.outboundKey(), 'reasoning_content');
         assert.strictEqual(dialect.observe({ reasoning_details: 'step' }), 'step');
         assert.strictEqual(dialect.outboundKey(), 'reasoning_details');
+    });
+
+    test('a structured reasoning_details array is not a string dialect', () => {
+        const dialect = new ReasoningKeyDialect();
+        assert.strictEqual(
+            dialect.observe({ reasoning_details: [{ index: 0, summary: 'x' }] }),
+            undefined,
+        );
+        assert.strictEqual(dialect.outboundKey(), 'reasoning_content');
+    });
+});
+
+suite('structured reasoning_details', () => {
+    test('extracts summary and encrypted elements, using position as index', () => {
+        assert.deepStrictEqual(
+            extractReasoningDetails({
+                reasoning_details: [
+                    { index: 0, type: 'summary', summary: '第一段续' },
+                    { index: 1, summary: '第二段' },
+                    { index: 2, type: 'encrypted', encrypted: 'cipher' },
+                ],
+            }),
+            [
+                { index: 0, summary: '第一段续', encrypted: undefined },
+                { index: 1, summary: '第二段', encrypted: undefined },
+                { index: 2, summary: undefined, encrypted: 'cipher' },
+            ],
+        );
+    });
+
+    test('skips foreign element types and non-object items', () => {
+        assert.deepStrictEqual(
+            extractReasoningDetails({
+                reasoning_details: [
+                    { index: 0, type: 'reasoning.text', text: 'foreign', format: 'unknown' },
+                    { index: 1, type: 'summary', summary: 'kept' },
+                    'nonsense',
+                ],
+            }),
+            [{ index: 1, summary: 'kept', encrypted: undefined }],
+        );
+    });
+
+    test('returns undefined when the field is absent or not an array', () => {
+        assert.strictEqual(extractReasoningDetails({}), undefined);
+        assert.strictEqual(extractReasoningDetails({ reasoning_details: 'plain' }), undefined);
+        assert.strictEqual(extractReasoningDetails(undefined), undefined);
+    });
+
+    test('merges elements by index: summaries concatenate, first blob wins', () => {
+        const merged = mergeReasoningDetails(
+            [{ index: 0, summary: '第一段' }],
+            [
+                { index: 0, summary: '续' },
+                { index: 1, encrypted: 'cipher-1' },
+            ],
+        );
+        assert.deepStrictEqual(merged, [
+            { index: 0, summary: '第一段续', encrypted: undefined },
+            { index: 1, summary: undefined, encrypted: 'cipher-1' },
+        ]);
+        // A later blob for the same index does not overwrite the first one.
+        const again = mergeReasoningDetails(merged, [{ index: 1, encrypted: 'cipher-2' }]);
+        assert.strictEqual(again[1]!.encrypted, 'cipher-1');
+    });
+
+    test('serializes only non-empty summaries and blobs', () => {
+        assert.deepStrictEqual(
+            reasoningDetailsToWire([
+                { index: 0, summary: 'kept' },
+                { index: 1, summary: '' },
+                { index: 2, encrypted: 'blob' },
+            ]),
+            [
+                { type: 'summary', summary: 'kept' },
+                { type: 'encrypted', encrypted: 'blob' },
+            ],
+        );
+        assert.strictEqual(reasoningDetailsText([{ index: 0, summary: 'a' }, { index: 1, encrypted: 'b' }]), 'a');
     });
 });

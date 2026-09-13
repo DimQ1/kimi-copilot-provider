@@ -86,10 +86,27 @@ suite('convertMessages', () => {
         ]);
     });
 
-    test('rejects unsupported image formats early', () => {
+    test('converts HEIC data parts to Kimi vision content', () => {
+        // Kimi accepts BMP/HEIC/HEIF on top of the baseline formats
+        // (kimi-code 80480c01d); macOS/iOS screenshots arrive as HEIC.
         const messages = [
             vscode.LanguageModelChatMessage.User([
                 new vscode.LanguageModelDataPart(new Uint8Array([1, 2, 3]), 'image/heic'),
+            ]),
+        ];
+        const result = convertMessages(messages);
+        assert.deepStrictEqual(result[0].content, [
+            {
+                type: 'image_url',
+                image_url: { url: 'data:image/heic;base64,AQID' },
+            },
+        ]);
+    });
+
+    test('rejects unsupported image formats early', () => {
+        const messages = [
+            vscode.LanguageModelChatMessage.User([
+                new vscode.LanguageModelDataPart(new Uint8Array([1, 2, 3]), 'image/tiff'),
             ]),
         ];
         assert.throws(() => convertMessages(messages), /Unsupported image format/);
@@ -196,6 +213,36 @@ suite('partial continuation message (auto-continue)', () => {
         const message = buildPartialContinuationMessage('text', '');
         assert.strictEqual('reasoning_content' in message, false);
     });
+
+    test('echoes structured reasoning_details alongside reasoning_content', () => {
+        // kimi-code a0191da44: a model speaking the structured dialect gets its
+        // summaries AND encrypted blobs back, with reasoning_content set too.
+        const message = buildPartialContinuationMessage('truncated text', '第一段续第二段', [
+            { index: 0, summary: '第一段续' },
+            { index: 1, summary: '第二段' },
+            { index: 2, encrypted: 'cipher' },
+        ]);
+        assert.deepStrictEqual(message.reasoning_details, [
+            { type: 'summary', summary: '第一段续' },
+            { type: 'summary', summary: '第二段' },
+            { type: 'encrypted', encrypted: 'cipher' },
+        ]);
+        assert.strictEqual(message.reasoning_content, '第一段续第二段');
+    });
+
+    test('omits reasoning_details when only the plain-string dialect was used', () => {
+        const message = buildPartialContinuationMessage('text', 'plain reasoning', []);
+        assert.strictEqual('reasoning_details' in message, false);
+        assert.strictEqual(message.reasoning_content, 'plain reasoning');
+    });
+
+    test('drops empty summaries and blobs from the wire shape', () => {
+        const message = buildPartialContinuationMessage('text', 'text', [
+            { index: 0, summary: '' },
+            { index: 1, encrypted: '' },
+        ]);
+        assert.strictEqual('reasoning_details' in message, false);
+    });
 });
 
 suite('stripImagesToMarkers', () => {
@@ -234,14 +281,23 @@ suite('stripImagesToMarkers', () => {
 });
 
 suite('isSupportedImageMimeType', () => {
-    test('accepts png/jpeg/gif/webp', () => {
-        for (const mime of ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp']) {
+    test('accepts png/jpeg/gif/webp/bmp/heic/heif', () => {
+        for (const mime of [
+            'image/png',
+            'image/jpeg',
+            'image/jpg',
+            'image/gif',
+            'image/webp',
+            'image/bmp',
+            'image/heic',
+            'image/heif',
+        ]) {
             assert.ok(isSupportedImageMimeType(mime), mime);
         }
     });
 
-    test('rejects avif/heic/bmp/tiff/ico', () => {
-        for (const mime of ['image/avif', 'image/heic', 'image/bmp', 'image/tiff', 'image/x-icon']) {
+    test('rejects avif/tiff/ico', () => {
+        for (const mime of ['image/avif', 'image/tiff', 'image/x-icon']) {
             assert.ok(!isSupportedImageMimeType(mime), mime);
         }
     });
