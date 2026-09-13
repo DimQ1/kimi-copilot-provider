@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { convertMessages, extractTextContent, stripImagesToMarkers, buildPartialContinuationMessage, isSupportedImageMimeType, MAX_IMAGE_PAYLOAD_BYTES, MAX_TOOL_RESULT_CHARS, truncateToolResult, formatThinkingAsText } from '../provider-helpers';
 import type { KimiRequest } from '../types';
+import { thinkingPartText } from '../thinking-parts';
 
 suite('convertMessages', () => {
     test('converts a single user message', () => {
@@ -351,5 +352,51 @@ suite('extractTextContent', () => {
     test('returns empty string for empty content', () => {
         const msg = vscode.LanguageModelChatMessage.User([]);
         assert.strictEqual(extractTextContent(msg), '');
+    });
+});
+
+suite('thinkingKeep echo', () => {
+    test('adds no reasoning when the history carries no thinking parts', () => {
+        const messages = [
+            vscode.LanguageModelChatMessage.User('hi'),
+            vscode.LanguageModelChatMessage.Assistant([new vscode.LanguageModelTextPart('hello')]),
+        ];
+        const result = convertMessages(messages, true);
+        assert.strictEqual('reasoning_content' in result[1], false);
+    });
+
+    test('produces the same messages with preserveThinking off', () => {
+        const messages = [
+            vscode.LanguageModelChatMessage.User('hi'),
+            vscode.LanguageModelChatMessage.Assistant([new vscode.LanguageModelTextPart('hello')]),
+        ];
+        assert.deepStrictEqual(convertMessages(messages, true), convertMessages(messages, false));
+    });
+
+    test('thinkingPartText ignores values that are not thinking parts', () => {
+        assert.strictEqual(thinkingPartText(undefined), undefined);
+        assert.strictEqual(thinkingPartText(null), undefined);
+        assert.strictEqual(thinkingPartText({ value: 'reasoning' }), undefined);
+        assert.strictEqual(thinkingPartText(new vscode.LanguageModelTextPart('reasoning')), undefined);
+    });
+
+    test('echoes thinking when the runtime exposes the proposed part', () => {
+        const Ctor = (vscode as unknown as Record<string, unknown>)['LanguageModelThinkingPart'];
+        if (typeof Ctor !== 'function') {
+            // The proposed API is not enabled in the test host. The runtime
+            // guard is precisely what keeps this path inert instead of failing.
+            return;
+        }
+        const thinking = new (Ctor as new (value: string) => unknown)('step one');
+        const messages = [
+            vscode.LanguageModelChatMessage.User('hi'),
+            vscode.LanguageModelChatMessage.Assistant([
+                thinking as unknown as vscode.LanguageModelTextPart,
+                new vscode.LanguageModelTextPart('hello'),
+            ]),
+        ];
+        const result = convertMessages(messages, true);
+        assert.strictEqual(result[1].reasoning_content, 'step one');
+        assert.strictEqual(result[1].content, 'hello');
     });
 });

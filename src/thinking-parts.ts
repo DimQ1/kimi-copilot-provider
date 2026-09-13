@@ -90,6 +90,38 @@ export function tryReportThinkingPart(
     }
 }
 
+/**
+ * Text of a runtime `LanguageModelThinkingPart`, or `undefined` when the value
+ * is not one.
+ *
+ * Reading thinking back off incoming messages relies on the same proposed API
+ * as reporting it: the constructor is resolved at runtime and a missing
+ * implementation simply yields `undefined`, so the caller keeps its current
+ * behaviour instead of failing. VS Code only sends these parts back when it
+ * received them from us in the first place.
+ */
+export function thinkingPartText(part: unknown): string | undefined {
+    const ctor = getThinkingPartCtor();
+    if (!ctor) {
+        return undefined;
+    }
+    try {
+        if (!(part instanceof ctor)) {
+            return undefined;
+        }
+    } catch {
+        return undefined;
+    }
+    const value = (part as { value?: unknown }).value;
+    if (typeof value === 'string') {
+        return value;
+    }
+    if (Array.isArray(value)) {
+        return value.filter((item): item is string => typeof item === 'string').join('');
+    }
+    return undefined;
+}
+
 export interface ParsedToolCallArguments {
     input: Record<string, unknown>;
     valid: boolean;

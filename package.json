@@ -218,6 +218,13 @@
                 ],
                 "description": "Reasoning effort for K3. K3 currently supports max on the Platform API."
               },
+              "thinkingKeep": {
+                "type": "string",
+                "enum": [
+                  "all"
+                ],
+                "description": "Echo previous reasoning back to the API as extra_body.thinking.keep. Set to \"all\" to keep the model's chain of thought across turns; thinking models only, and it requires VS Code to return the thinking parts it was given."
+              },
               "systemPrompt": {
                 "type": "string",
                 "description": "System prompt used for this model."

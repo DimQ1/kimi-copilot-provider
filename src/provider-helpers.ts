@@ -10,7 +10,7 @@ import {
     reasoningDetailsToWire,
     type ReasoningDetailsElement,
 } from './reasoning-key';
-import { stripThinkingFallback } from './thinking-parts';
+import { stripThinkingFallback, thinkingPartText } from './thinking-parts';
 import type { KimiContentPart, KimiMessage, KimiToolCall } from './types';
 
 // Re-exports (single source of truth lives in the dedicated modules).
@@ -55,8 +55,18 @@ export function extractTextContent(
     return parts.join('\n');
 }
 
+/**
+ * Converts Copilot Chat request messages into Kimi wire messages.
+ *
+ * `preserveThinking` mirrors `extra_body.thinking.keep: all`: when the model is
+ * asked to keep its previous reasoning, the client has to send that reasoning
+ * back, otherwise the API has nothing to keep. Thinking parts are read through
+ * the runtime-guarded {@link thinkingPartText}, so a VS Code build without the
+ * proposed API simply produces no echo.
+ */
 export function convertMessages(
     messages: readonly vscode.LanguageModelChatRequestMessage[],
+    preserveThinking = false,
 ): KimiMessage[] {
     const result: KimiMessage[] = [];
     let imagePayloadBytes = 0;
@@ -66,6 +76,7 @@ export function convertMessages(
         const contentParts: KimiContentPart[] = [];
         const toolCalls: KimiToolCall[] = [];
         const toolResults: Array<{ callId: string; content: string }> = [];
+        const reasoningParts: string[] = [];
 
         for (const part of message.content) {
             if (part instanceof vscode.LanguageModelTextPart) {
@@ -125,6 +136,14 @@ export function convertMessages(
                         toolContentParts.length > 0 ? toolContentParts.join('\n') : JSON.stringify(part.content),
                     ),
                 });
+            } else if (preserveThinking) {
+                // Thinking parts only exist when VS Code received them from us
+                // (proposed API); a missing implementation yields undefined and
+                // leaves the message unchanged.
+                const thinking = thinkingPartText(part);
+                if (thinking !== undefined) {
+                    reasoningParts.push(thinking);
+                }
             }
         }
 
@@ -145,6 +164,12 @@ export function convertMessages(
                 };
                 if (toolCalls.length > 0) {
                     msg.tool_calls = toolCalls;
+                }
+                // `thinking.keep: all` asks the API to keep the previous
+                // reasoning, which only works when the client sends it back.
+                const reasoning = reasoningParts.join('');
+                if (reasoning.length > 0) {
+                    msg.reasoning_content = reasoning;
                 }
                 result.push(msg);
             }

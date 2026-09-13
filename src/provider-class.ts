@@ -384,7 +384,9 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
             const toolCallingEnabled = modelConfig.toolCalling ?? capabilities?.toolCalling ?? false;
 
             // ── Convert messages ────────────────────────────────────────
-            const allMessages = convertMessages(messages);
+            // thinkingKeep 'all' promises the API the previous reasoning, so the
+            // history has to carry it back (see convertMessages).
+            const allMessages = convertMessages(messages, thinkingKeep === 'all');
             if (systemPrompt.trim().length > 0 && !allMessages.some((m) => m.role === 'system')) {
                 allMessages.unshift({ role: 'system', content: systemPrompt });
             }
