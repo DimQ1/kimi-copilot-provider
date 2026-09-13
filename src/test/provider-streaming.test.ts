@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { StreamingToolCallAccumulator, MAX_STREAM_TOOL_CALLS, MAX_STREAM_TOOL_ARGUMENT_CHARS, MAX_STREAM_TOOL_ARGUMENT_TOTAL_CHARS } from '../streaming-tool-call';
 import { StreamingUsageAccumulator } from '../streaming-usage';
-import { formatThinkingAsText, tryReportThinkingPart, parseToolCallArguments } from '../thinking-parts';
+import { formatThinkingAsText, stripThinkingFallback, tryReportThinkingPart, parseToolCallArguments } from '../thinking-parts';
 import { buildKimiRequest } from '../request-policy';
 import type OpenAI from 'openai';
 import { streamOpenAIResponse } from '../response-streaming';
@@ -329,6 +329,28 @@ suite('thinking / reasoning display', () => {
         const result = formatThinkingAsText('  hello  ');
         assert.ok(result.includes('> hello'));
         assert.ok(!result.includes('  hello  '));
+    });
+
+    test('stripThinkingFallback removes a complete block and keeps the answer', () => {
+        const stripped = stripThinkingFallback(`${formatThinkingAsText('step one\nstep two')}the answer`);
+        assert.strictEqual(stripped, 'the answer');
+    });
+
+    test('stripThinkingFallback removes every block in a multi-turn history', () => {
+        const text = `${formatThinkingAsText('a')}first${formatThinkingAsText('b')}second`;
+        assert.strictEqual(stripThinkingFallback(text), 'firstsecond');
+    });
+
+    test('stripThinkingFallback leaves text without a block untouched', () => {
+        assert.strictEqual(stripThinkingFallback('the answer'), 'the answer');
+        assert.strictEqual(stripThinkingFallback(''), '');
+    });
+
+    test('stripThinkingFallback leaves an unterminated marker untouched', () => {
+        // Only a block this provider produced carries the closing fence; a bare
+        // mention of the marker must survive.
+        const mention = '> 💭 **Thinking** is the header this provider uses';
+        assert.strictEqual(stripThinkingFallback(mention), mention);
     });
 
     test('tryReportThinkingPart returns true and reports when constructor is available', () => {

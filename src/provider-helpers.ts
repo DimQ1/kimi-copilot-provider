@@ -10,6 +10,7 @@ import {
     reasoningDetailsToWire,
     type ReasoningDetailsElement,
 } from './reasoning-key';
+import { stripThinkingFallback } from './thinking-parts';
 import type { KimiContentPart, KimiMessage, KimiToolCall } from './types';
 
 // Re-exports (single source of truth lives in the dedicated modules).
@@ -128,10 +129,15 @@ export function convertMessages(
         }
 
         if (role === 'assistant') {
-            const textContent = contentParts
-                .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
-                .map((part) => part.text)
-                .join('');
+            // Reasoning rendered as markdown (the fallback used when the
+            // proposed thinking part is unavailable) must not be replayed as
+            // visible assistant text: see stripThinkingFallback.
+            const textContent = stripThinkingFallback(
+                contentParts
+                    .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+                    .map((part) => part.text)
+                    .join(''),
+            );
             if (textContent || toolCalls.length > 0) {
                 const msg: KimiMessage = {
                     role: 'assistant',

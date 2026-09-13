@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { convertMessages, extractTextContent, stripImagesToMarkers, buildPartialContinuationMessage, isSupportedImageMimeType, MAX_IMAGE_PAYLOAD_BYTES, MAX_TOOL_RESULT_CHARS, truncateToolResult } from '../provider-helpers';
+import { convertMessages, extractTextContent, stripImagesToMarkers, buildPartialContinuationMessage, isSupportedImageMimeType, MAX_IMAGE_PAYLOAD_BYTES, MAX_TOOL_RESULT_CHARS, truncateToolResult, formatThinkingAsText } from '../provider-helpers';
 import type { KimiRequest } from '../types';
 
 suite('convertMessages', () => {
@@ -133,6 +133,45 @@ suite('convertMessages', () => {
         const result = convertMessages(messages);
         assert.strictEqual(result.length, 2);
         assert.ok(result.every((m) => m.role === 'user'));
+    });
+
+    test('keeps fallback thinking text out of the assistant history', () => {
+        // The text fallback (used while the proposed thinking part is
+        // unavailable) is plain markdown, so VS Code replays it on later turns;
+        // it must not reach the model as visible assistant text, where it would
+        // inflate the request body against the 2 MiB cap.
+        const messages = [
+            vscode.LanguageModelChatMessage.User('first'),
+            vscode.LanguageModelChatMessage.Assistant([
+                new vscode.LanguageModelTextPart(`${formatThinkingAsText('internal reasoning')}the answer`),
+            ]),
+            vscode.LanguageModelChatMessage.User('second'),
+        ];
+
+        const result = convertMessages(messages);
+        const assistant = result.find((m) => m.role === 'assistant');
+        assert.ok(assistant);
+        assert.strictEqual(assistant!.content, 'the answer');
+    });
+
+    test('drops an assistant message that carried only fallback thinking', () => {
+        const messages = [
+            vscode.LanguageModelChatMessage.User('first'),
+            vscode.LanguageModelChatMessage.Assistant([
+                new vscode.LanguageModelTextPart(formatThinkingAsText('only thinking')),
+            ]),
+            vscode.LanguageModelChatMessage.User('second'),
+        ];
+
+        const result = convertMessages(messages);
+        assert.ok(result.every((m) => m.role === 'user'));
+    });
+
+    test('leaves a quoted thinking block in user text untouched', () => {
+        const quoted = formatThinkingAsText('not a block');
+        const messages = [vscode.LanguageModelChatMessage.User(`explain this: ${quoted}`)];
+        const result = convertMessages(messages);
+        assert.strictEqual(result[0].content, `explain this: ${quoted}`);
     });
 
     test('truncates oversized tool results with a marker', () => {

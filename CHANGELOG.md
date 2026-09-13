@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Errors delivered inside the response stream are now surfaced**: the API can report a failure as an in-stream frame (`data: {"error": …}`) instead of an HTTP status — quota exhaustion in particular arrives after a 200. Such a frame carries no `choices` and was skipped, so the reply ended silently truncated. It is now classified (quota exhaustion reuses the top-up message) and raised as an error (mirrors kimi-code commit `cdbd33c13`).
 - **A stream that ends without a finish reason is no longer reported as a successful reply**: a dropped connection, a proxy timeout, or an empty stream used to return normally with `finishReason: null`, so a truncated answer looked complete. It now fails with an explicit message, after the content and usage already streamed are preserved; explicit cancellation is not treated as a failure.
+- **Thinking text no longer leaks into the conversation history**: while the proposed `LanguageModelThinkingPart` API is unavailable, reasoning is rendered as markdown, and VS Code kept that block inside the assistant message and replayed it on later turns — the model read its own chain of thought as visible conversation text and the request body grew against the 2 MiB cap. The block is now stripped from the assistant history (a marker quoted in user text is left untouched).
 
 ## [1.11.8] - 2026-09-13
 

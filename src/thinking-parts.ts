@@ -42,6 +42,37 @@ export function formatThinkingAsText(content: string): string {
     return `${THINKING_HEADER}\n> ${content.trim().replace(/\n/g, '\n> ')}\n\n---\n\n`;
 }
 
+/** Closing fence of a fallback thinking block, as produced above. */
+const THINKING_BLOCK_FENCE = '\n---\n';
+
+/**
+ * Removes thinking blocks this provider rendered as plain markdown while the
+ * proposed `LanguageModelThinkingPart` was unavailable.
+ *
+ * The fallback block is ordinary text, so VS Code keeps it inside the
+ * assistant message and hands it back on later turns: the model would read its
+ * own chain of thought as visible conversation text, and the request body
+ * grows against the API's 2 MiB cap. Only assistant text can contain such a
+ * block (the provider never emits one for user or tool messages), so callers
+ * apply this there.
+ *
+ * A header without a closing fence is left untouched: that means the text
+ * merely quotes the marker — for example a user asking about this format —
+ * rather than being a block we emitted.
+ */
+export function stripThinkingFallback(text: string): string {
+    let result = text;
+    for (;;) {
+        const start = result.indexOf(THINKING_HEADER);
+        if (start === -1) return result;
+        const fence = result.indexOf(THINKING_BLOCK_FENCE, start + THINKING_HEADER.length);
+        if (fence === -1) return result;
+        let end = fence + THINKING_BLOCK_FENCE.length;
+        while (result[end] === '\n') end += 1;
+        result = result.slice(0, start) + result.slice(end);
+    }
+}
+
 /** Try to report thinking content using the native VS Code part. Returns true on success. */
 export function tryReportThinkingPart(
     progress: vscode.Progress<vscode.LanguageModelResponsePart>,
