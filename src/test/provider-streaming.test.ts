@@ -104,6 +104,67 @@ suite('streaming structured reasoning_details', () => {
     });
 });
 
+suite('in-stream SSE errors', () => {
+    test('rejects a quota error delivered inside the stream', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        await assert.rejects(
+            () => streamOpenAIResponse(
+                streamOf([
+                    { choices: [{ delta: { content: 'partial answer' } }] },
+                    {
+                        error: {
+                            message: 'You exceeded your current quota, please check your plan',
+                            type: 'exceeded_current_quota_error',
+                        },
+                    },
+                ]),
+                progress,
+                token,
+                outputChannel,
+                usageTracker,
+                new ReasoningKeyDialect(),
+                new AbortController().signal,
+            ),
+            /quota or balance is exhausted/,
+        );
+    });
+
+    test('rejects a non-quota error frame with its message', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        await assert.rejects(
+            () => streamOpenAIResponse(
+                streamOf([{ error: { message: 'upstream connection reset', code: 'server_error' } }]),
+                progress,
+                token,
+                outputChannel,
+                usageTracker,
+                new ReasoningKeyDialect(),
+                new AbortController().signal,
+            ),
+            /error while streaming: upstream connection reset/,
+        );
+    });
+
+    test('does not treat a null error field as a failure', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        const outcome = await streamOpenAIResponse(
+            streamOf([
+                { error: null, choices: [{ delta: { content: 'fine' } }] },
+                { choices: [{ delta: {}, finish_reason: 'stop' }] },
+            ]),
+            progress,
+            token,
+            outputChannel,
+            usageTracker,
+            new ReasoningKeyDialect(),
+            new AbortController().signal,
+        );
+
+        assert.strictEqual(outcome.content, 'fine');
+        assert.strictEqual(outcome.finishReason, 'stop');
+    });
+});
+
 suite('streaming tool-call accumulator', () => {
     test('reassembles fragmented calls by index and preserves JSON arguments', () => {
         const accumulator = new StreamingToolCallAccumulator();

@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseRetryAfterMs as parseRetryAfterHeader, computeBackoffDelayMs } from '../retry-policy';
-import { isQuotaExhaustedError, createErrorChain } from '../error-handlers';
+import { isQuotaExhaustedError, createErrorChain, extractInStreamError } from '../error-handlers';
 
 suite('retry helpers', () => {
     suite('parseRetryAfterHeader', () => {
@@ -145,5 +145,50 @@ suite('quota-exhausted 429 classification', () => {
         assert.ok(err);
         assert.ok(!err!.message.includes('quota or balance is exhausted'));
         assert.ok(err!.message.includes('HTTP 429'));
+    });
+});
+
+suite('in-stream error frames', () => {
+    test('reads a structured error object', () => {
+        const err = extractInStreamError({
+            error: { message: 'upstream reset', code: 'server_error', type: 'internal' },
+        });
+        assert.ok(err);
+        assert.strictEqual(err!.message, 'upstream reset');
+        assert.strictEqual(err!.quotaExhausted, false);
+    });
+
+    test('flags quota exhaustion without an HTTP status', () => {
+        assert.strictEqual(
+            extractInStreamError({ error: { type: 'exceeded_current_quota_error' } })!.quotaExhausted,
+            true,
+        );
+        assert.strictEqual(
+            extractInStreamError({
+                error: { message: 'You exceeded your current token quota: please check your account balance' },
+            })!.quotaExhausted,
+            true,
+        );
+        assert.strictEqual(
+            extractInStreamError({ error: { message: 'slow down' } })!.quotaExhausted,
+            false,
+        );
+    });
+
+    test('accepts a flattened error string', () => {
+        const err = extractInStreamError({ error: '  plain failure  ' });
+        assert.strictEqual(err!.message, 'plain failure');
+    });
+
+    test('falls back to the code when no message is present', () => {
+        assert.strictEqual(extractInStreamError({ error: { code: 'server_error' } })!.message, 'server_error');
+        assert.strictEqual(extractInStreamError({ error: {} })!.message, 'unspecified error');
+    });
+
+    test('ignores chunks without an error field', () => {
+        assert.strictEqual(extractInStreamError({ choices: [{ delta: { content: 'hi' } }] }), undefined);
+        assert.strictEqual(extractInStreamError({ error: null }), undefined);
+        assert.strictEqual(extractInStreamError({ error: 42 }), undefined);
+        assert.strictEqual(extractInStreamError(null), undefined);
     });
 });

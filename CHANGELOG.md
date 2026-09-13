@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Errors delivered inside the response stream are now surfaced**: the API can report a failure as an in-stream frame (`data: {"error": …}`) instead of an HTTP status — quota exhaustion in particular arrives after a 200. Such a frame carries no `choices` and was skipped, so the reply ended silently truncated. It is now classified (quota exhaustion reuses the top-up message) and raised as an error (mirrors kimi-code commit `cdbd33c13`).
+
 ## [1.11.8] - 2026-09-13
 
 ### Added

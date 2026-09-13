@@ -4,6 +4,7 @@
 
 import * as vscode from 'vscode';
 import OpenAI from 'openai';
+import { extractInStreamError } from './error-handlers';
 import { UsageTracker, hasUsage } from './usage';
 import {
     extractReasoningDetails,
@@ -216,6 +217,20 @@ export async function streamOpenAIResponse(
             // Extract usage from chunk (Kimi may place it in choices[0].usage too)
             const rawChunk = chunk as unknown as Record<string, unknown>;
             usageAccumulator.observe(rawChunk);
+
+            // A failure can arrive as an in-stream frame instead of an HTTP
+            // status (quota exhaustion the notable one). Such a frame carries
+            // no `choices`, so without this check it would be skipped and the
+            // reply would end silently truncated.
+            const inStreamError = extractInStreamError(rawChunk);
+            if (inStreamError !== undefined) {
+                outputChannel.error(`Kimi stream error: ${inStreamError.message}`);
+                throw new vscode.LanguageModelError(
+                    inStreamError.quotaExhausted
+                        ? `Kimi API: ${inStreamError.message}. Your Kimi quota or balance is exhausted — top up your account or check your plan: https://www.kimi.com/code/console`
+                        : `Kimi API reported an error while streaming: ${inStreamError.message}`,
+                );
+            }
 
             const choice = chunk.choices[0];
             if (!choice) continue;

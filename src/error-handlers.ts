@@ -274,3 +274,71 @@ export function isQuotaExhaustedError(status: number, body: string): boolean {
 	const lower = body.toLowerCase();
 	return QUOTA_EXHAUSTED_MESSAGE_PATTERNS.some((pattern) => pattern.test(lower));
 }
+
+// ── In-stream (SSE) error frames ───────────────────────────────────
+//
+// A failure can arrive *inside* the stream instead of as an HTTP status:
+// `data: {"error": {...}}`. Quota exhaustion is the important case — it
+// arrives after a 200, and such a frame carries no `choices`, so a stream
+// reader that only looks at choices would skip it and end with a silently
+// truncated reply. Mirrors kimi-code's in-stream error handling (commit
+// cdbd33c13), where SSE error events are classified without an HTTP status.
+
+/** An error delivered inside the response stream. */
+export interface InStreamError {
+	readonly message: string;
+	readonly quotaExhausted: boolean;
+}
+
+/**
+ * Quota signature of a structured payload. Shares the code set and billing
+ * wording with {@link isQuotaExhaustedError}, minus the HTTP-status gate:
+ * there is no status to check on a stream frame.
+ */
+function hasQuotaExhaustionSignature(code: unknown, type: unknown, message: string): boolean {
+	if (typeof code === 'string' && QUOTA_EXHAUSTED_ERROR_CODES.has(code)) return true;
+	if (typeof type === 'string' && QUOTA_EXHAUSTED_ERROR_CODES.has(type)) return true;
+	const lower = message.toLowerCase();
+	return QUOTA_EXHAUSTED_MESSAGE_PATTERNS.some((pattern) => pattern.test(lower));
+}
+
+/**
+ * Reads an error frame off a stream chunk, or `undefined` when the chunk is
+ * an ordinary one. Accepts both the structured `{ error: { message } }` shape
+ * and a flattened `{ error: "text" }`.
+ */
+export function extractInStreamError(chunk: unknown): InStreamError | undefined {
+	if (typeof chunk !== 'object' || chunk === null) return undefined;
+	const raw = (chunk as Record<string, unknown>)['error'];
+	if (raw === undefined || raw === null) return undefined;
+
+	if (typeof raw === 'string') {
+		const message = raw.trim();
+		return {
+			message: message.length > 0 ? message : 'unspecified error',
+			quotaExhausted: hasQuotaExhaustionSignature(undefined, undefined, message),
+		};
+	}
+	if (typeof raw !== 'object') return undefined;
+
+	const record = raw as Record<string, unknown>;
+	const message =
+		[record['message'], record['detail'], record['reason']].find(
+			(value): value is string => typeof value === 'string' && value.trim().length > 0,
+		)?.trim() ?? '';
+	const code = record['code'];
+	const type = record['type'];
+	const described =
+		message.length > 0
+			? message
+			: typeof code === 'string'
+				? code
+				: typeof type === 'string'
+					? type
+					: 'unspecified error';
+
+	return {
+		message: described,
+		quotaExhausted: hasQuotaExhaustionSignature(code, type, message),
+	};
+}
