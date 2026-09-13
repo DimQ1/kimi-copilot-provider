@@ -309,6 +309,20 @@ export async function streamOpenAIResponse(
         reportCopilotContextUsage(progress, usage);
     }
 
+    // A stream that ends without a finish reason was cut short (dropped
+    // connection, proxy timeout, or an empty stream). Returning normally would
+    // report a silently truncated reply as a successful one; explicit user
+    // cancellation is not a failure. Checked after the flush above so the
+    // content and usage already streamed are preserved.
+    if (finishReason === null && !token.isCancellationRequested) {
+        outputChannel.warn(
+            `Kimi stream ended without a finish reason (${chunkCount} chunk(s), ${accumulatedContent.length} char(s) of content)`,
+        );
+        throw new vscode.LanguageModelError(
+            'Kimi API closed the response stream before reporting a finish reason — the reply may be incomplete. Retry the request.',
+        );
+    }
+
     const streamEnd = Date.now();
     return {
         ttftMs: firstChunkAt !== undefined ? firstChunkAt - streamStart : streamEnd - streamStart,

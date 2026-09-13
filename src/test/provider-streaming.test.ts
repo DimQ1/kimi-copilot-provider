@@ -165,6 +165,61 @@ suite('in-stream SSE errors', () => {
     });
 });
 
+suite('incomplete streams', () => {
+    test('rejects a stream that ends without a finish reason', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        await assert.rejects(
+            () => streamOpenAIResponse(
+                streamOf([{ choices: [{ delta: { content: 'half an answer' } }] }]),
+                progress,
+                token,
+                outputChannel,
+                usageTracker,
+                new ReasoningKeyDialect(),
+                new AbortController().signal,
+            ),
+            /before reporting a finish reason/,
+        );
+    });
+
+    test('rejects a stream that produced nothing at all', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        await assert.rejects(
+            () => streamOpenAIResponse(
+                streamOf([]),
+                progress,
+                token,
+                outputChannel,
+                usageTracker,
+                new ReasoningKeyDialect(),
+                new AbortController().signal,
+            ),
+            /before reporting a finish reason/,
+        );
+    });
+
+    test('does not reject when the user cancelled the request', async () => {
+        const { progress, outputChannel, usageTracker } = streamingHarness();
+        const cancelled = {
+            isCancellationRequested: true,
+            onCancellationRequested: () => ({ dispose: () => undefined }),
+        } as unknown as vscode.CancellationToken;
+
+        const outcome = await streamOpenAIResponse(
+            streamOf([{ choices: [{ delta: { content: 'ignored' } }] }]),
+            progress,
+            cancelled,
+            outputChannel,
+            usageTracker,
+            new ReasoningKeyDialect(),
+            new AbortController().signal,
+        );
+
+        assert.strictEqual(outcome.finishReason, null);
+        assert.strictEqual(outcome.content, '');
+    });
+});
+
 suite('streaming tool-call accumulator', () => {
     test('reassembles fragmented calls by index and preserves JSON arguments', () => {
         const accumulator = new StreamingToolCallAccumulator();
