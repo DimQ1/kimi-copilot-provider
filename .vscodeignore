@@ -17,6 +17,12 @@ out/test/**
 sync-reports/**
 **/eslint.config.js
 
+# Development-only material: local probe scripts and agent/publishing notes.
+# They ship to nobody and only bloat the package.
+scripts/**
+AGENTS.md
+PUBLISHING.md
+
 agent-core-review/
 goal-pursuit/
 *.vsix
