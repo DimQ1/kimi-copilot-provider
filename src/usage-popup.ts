@@ -2,22 +2,32 @@ import * as vscode from 'vscode';
 import type { UsageTracker } from './usage';
 import { showUsageDetailsPanel } from './usage-webview';
 
-function renderProgressBar(ratio: number, width = 10): string {
-	const filled = Math.min(width, Math.max(0, Math.round(ratio * width)));
-	const empty = width - filled;
-	const bar = '█'.repeat(filled) + '░'.repeat(empty);
-	return `${bar} ${Math.round(ratio * 100)}%`;
+/** Actions offered by the usage picker. */
+type UsageAction = 'details' | 'refresh' | 'console' | 'reset';
+
+type UsagePickItem = vscode.QuickPickItem & { readonly action?: UsageAction };
+
+function formatPercent(ratio: number): string {
+	return `${Math.round(ratio * 100)}%`;
 }
 
-function renderRow(label: string, used: number, limit: number, resetHint?: string): string {
-	if (limit <= 0) {
-		return `${label}: ${used.toLocaleString('en-US')}`;
-	}
+/**
+ * One item per limit. The reset hint sits in `detail`, which renders on a line
+ * of its own — that is the reason this is a picker and not a notification:
+ * `showInformationMessage` collapses newlines, so a multi-line summary reached
+ * the user as one unreadable paragraph (only copying it preserved the breaks).
+ */
+function quotaPickItem(label: string, used: number, limit: number, resetHint?: string): UsagePickItem {
 	const remaining = Math.max(0, limit - used);
-	return [
-		`${label}: ${renderProgressBar(used / limit)}`,
-		`  ${used.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')} used · ${remaining.toLocaleString('en-US')} left${resetHint ? ` · ${resetHint}` : ''}`,
-	].join('\n');
+	return {
+		label: `$(pulse) ${label} — ${formatPercent(limit > 0 ? used / limit : 0)}`,
+		description: `${used.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')} used · ${remaining.toLocaleString('en-US')} left`,
+		detail: resetHint,
+	};
+}
+
+function statPickItem(label: string, value: number): UsagePickItem {
+	return { label, description: value.toLocaleString('en-US') };
 }
 
 export async function showUsageQuickPick(
@@ -27,61 +37,59 @@ export async function showUsageQuickPick(
 	const quota = usageTracker.getQuota();
 	const stats = usageTracker.getStats();
 	const error = usageTracker.getQuotaError();
-
-	const lines: string[] = [];
-
 	const summary = quota?.summary;
+	const items: UsagePickItem[] = [];
+
 	if (summary && summary.limit > 0) {
-		lines.push(renderRow('Kimi Code quota', summary.used, summary.limit, summary.resetHint));
+		items.push(quotaPickItem('Kimi Code quota', summary.used, summary.limit, summary.resetHint));
 	} else if (error) {
-		lines.push(`Quota: ${error}`);
+		items.push({ label: '$(warning) Kimi Code quota', description: error });
 	} else {
-		lines.push('Kimi Code quota: no data yet. Refresh to load usage.');
+		items.push({ label: '$(info) Kimi Code quota', description: 'No data yet — pick Refresh' });
 	}
 
 	for (const limit of quota?.limits ?? []) {
 		if (limit.limit > 0) {
-			lines.push(renderRow(limit.label, limit.used, limit.limit, limit.resetHint));
+			items.push(quotaPickItem(limit.label, limit.used, limit.limit, limit.resetHint));
 		}
 	}
 
-	lines.push('');
-	lines.push('Local stats');
-	lines.push(`  Requests: ${stats.requestCount.toLocaleString('en-US')}`);
-	lines.push(`  Prompt tokens: ${stats.promptTokens.toLocaleString('en-US')}`);
-	lines.push(`  Completion tokens: ${stats.completionTokens.toLocaleString('en-US')}`);
-	lines.push(`  Total tokens: ${stats.totalTokens.toLocaleString('en-US')}`);
-	lines.push(`  Cached tokens: ${stats.cachedTokens.toLocaleString('en-US')}`);
+	items.push({ label: 'Actions', kind: vscode.QuickPickItemKind.Separator });
+	items.push({ label: '$(open-preview) Open details', action: 'details' });
+	items.push({ label: '$(refresh) Refresh', action: 'refresh' });
+	items.push({ label: '$(link-external) Open Kimi Console', action: 'console' });
+	items.push({ label: '$(trash) Reset local stats', action: 'reset' });
 
-	const message = lines.join('\n');
+	items.push({ label: 'Local stats', kind: vscode.QuickPickItemKind.Separator });
+	items.push(statPickItem('Requests', stats.requestCount));
+	items.push(statPickItem('Prompt tokens', stats.promptTokens));
+	items.push(statPickItem('Completion tokens', stats.completionTokens));
+	items.push(statPickItem('Total tokens', stats.totalTokens));
+	items.push(statPickItem('Cached tokens', stats.cachedTokens));
 
-	const selection = await vscode.window.showInformationMessage(
-		message,
-		{ modal: false },
-		'Open details',
-		'Refresh',
-		'Open Kimi Console',
-		'Reset local stats',
-	);
+	const selection = await vscode.window.showQuickPick(items, {
+		title: 'Kimi Copilot usage',
+		placeHolder: 'Quota, actions and local token statistics',
+	});
 
-	if (!selection) return;
+	if (!selection?.action) return;
 
-	switch (selection) {
-		case 'Open details':
+	switch (selection.action) {
+		case 'details':
 			showUsageDetailsPanel(
 				usageTracker,
 				() => vscode.commands.executeCommand('kimi-copilot.refreshQuota'),
 				() => vscode.commands.executeCommand('kimi-copilot.openKimiConsole'),
 			);
 			break;
-		case 'Refresh':
+		case 'refresh':
 			await vscode.commands.executeCommand('kimi-copilot.refreshQuota');
 			await showUsageQuickPick(context, usageTracker);
 			break;
-		case 'Open Kimi Console':
+		case 'console':
 			await vscode.commands.executeCommand('kimi-copilot.openKimiConsole');
 			break;
-		case 'Reset local stats': {
+		case 'reset': {
 			const answer = await vscode.window.showWarningMessage(
 				'Reset local Kimi Copilot usage statistics?',
 				{ modal: true },

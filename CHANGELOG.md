@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The usage summary is readable again**: "Kimi Copilot: Show Usage Stats" assembled a multi-line summary and passed it to `showInformationMessage`, which collapses newlines — quota, limits and token statistics arrived as one unreadable paragraph (only copying preserved the line breaks, and the `░` progress bars were noise). It now opens a quick pick: one row per limit with its reset hint on a line of its own, then the actions, then one row per local statistic.
+
 ### Changed
 
 - **The minimum supported VS Code version is now 1.106**, matching what the extension actually needs: it uses `lm.registerLanguageModelChatProvider`, `LanguageModelChatProvider` and `LanguageModelResponsePart`, none of which exist in 1.105 and earlier. The previous `^1.93.0` floor let affected users install the extension and run into runtime failures. `@types/vscode` is pinned to exactly the floor so the declared minimum is also enforced at compile time.
