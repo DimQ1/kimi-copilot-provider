@@ -83,18 +83,21 @@ export async function completeOpenAIResponse(
         return;
     }
 
-    // Reasoning / thinking content — structured `reasoning_details` first
-    // (newer Kimi models), then the plain-string dialect across all known keys.
+    // Reasoning / thinking content — when the message carries both
+    // `reasoning_content` (the full chain of thought) and `reasoning_details`
+    // (display summaries), the inline text wins and the summaries are treated
+    // as hidden (kimi-code #3735). Only a message without inline reasoning
+    // falls back to the structured summaries.
     const rawMsg = message as unknown as Record<string, unknown>;
-    const details = extractReasoningDetails(rawMsg);
-    let reasoningText: string | undefined;
-    if (details !== undefined && details.length > 0) {
-        outputChannel.debug(
-            `Structured reasoning_details in non-streaming response (${details.length} elements)`,
-        );
-        reasoningText = reasoningDetailsText(details) || undefined;
-    } else {
-        reasoningText = reasoningDialect.observe(rawMsg);
+    let reasoningText = reasoningDialect.observe(rawMsg);
+    if (reasoningText === undefined) {
+        const details = extractReasoningDetails(rawMsg);
+        if (details !== undefined && details.length > 0) {
+            outputChannel.debug(
+                `Structured reasoning_details in non-streaming response (${details.length} elements)`,
+            );
+            reasoningText = reasoningDetailsText(details) || undefined;
+        }
     }
     if (reasoningText) {
         outputChannel.debug(`Reasoning in non-streaming response (${reasoningText.length} chars, key: ${reasoningDialect.outboundKey()})`);
@@ -238,22 +241,24 @@ export async function streamOpenAIResponse(
 
             const delta = choice.delta as Record<string, unknown>;
 
-            // Reasoning / thinking content — structured `reasoning_details`
-            // first (newer Kimi models), then the plain-string dialect across
-            // all known keys. Details are accumulated so a Partial Mode
-            // continuation can echo the encrypted blobs back.
+            // Reasoning / thinking content. When a delta carries both
+            // `reasoning_content` (the full chain of thought) and
+            // `reasoning_details` (display summaries), the inline text wins
+            // and the summaries are treated as hidden — kimi-code #3735.
+            // Details are always accumulated so a Partial Mode continuation
+            // can echo the encrypted blobs back.
             const details = extractReasoningDetails(delta);
+            const inlineReasoning = reasoningDialect.observe(delta);
             if (details !== undefined && details.length > 0) {
                 reasoningDetails = mergeReasoningDetails(reasoningDetails, details);
+            }
+            if (inlineReasoning) {
+                handleReasoningDelta(inlineReasoning);
+            } else if (details !== undefined) {
                 for (const element of details) {
                     if (element.summary !== undefined && element.summary.length > 0) {
                         handleReasoningDelta(element.summary);
                     }
-                }
-            } else {
-                const reasoningText = reasoningDialect.observe(delta);
-                if (reasoningText) {
-                    handleReasoningDelta(reasoningText);
                 }
             }
 

@@ -83,6 +83,68 @@ suite('streaming structured reasoning_details', () => {
         assert.ok(reported.length > 0, 'reasoning must be reported to the Chat UI');
     });
 
+    test('prefers inline reasoning_content over reasoning_details summaries (kimi-code #3735)', async () => {
+        const { reported, progress, outputChannel, usageTracker, token } = streamingHarness();
+        const outcome = await streamOpenAIResponse(
+            streamOf([
+                {
+                    choices: [{
+                        delta: {
+                            reasoning_content: '原文一',
+                            reasoning_details: [{ index: 0, type: 'summary', summary: '摘一' }],
+                        },
+                    }],
+                },
+                {
+                    choices: [{
+                        delta: {
+                            reasoning_content: '原文二',
+                            reasoning_details: [{ index: 0, summary: '摘二' }],
+                        },
+                    }],
+                },
+                { choices: [{ delta: { content: 'answer' }, finish_reason: 'stop' }] },
+            ]),
+            progress,
+            token,
+            outputChannel,
+            usageTracker,
+            new ReasoningKeyDialect(),
+            new AbortController().signal,
+        );
+
+        // The full chain of thought is displayed; summaries stay hidden but the
+        // elements are still accumulated for the Partial Mode echo.
+        assert.strictEqual(outcome.reasoningContent, '原文一原文二');
+        assert.deepStrictEqual(outcome.reasoningDetails, [
+            { index: 0, summary: '摘一摘二', encrypted: undefined },
+        ]);
+        const reportedText = reported
+            .map((part) => (part instanceof vscode.LanguageModelTextPart ? part.value : JSON.stringify(part)))
+            .join('');
+        assert.ok(reportedText.includes('原文一'), 'inline reasoning must be reported');
+        assert.ok(!reportedText.includes('摘一'), 'duplicate summaries must stay hidden');
+    });
+
+    test('shows summaries only for deltas without inline reasoning_content', async () => {
+        const { progress, outputChannel, usageTracker, token } = streamingHarness();
+        const outcome = await streamOpenAIResponse(
+            streamOf([
+                { choices: [{ delta: { reasoning_details: [{ index: 0, type: 'summary', summary: '摘一' }] } }] },
+                { choices: [{ delta: { reasoning_content: '原文', reasoning_details: [{ index: 0, summary: '摘二' }] } }] },
+                { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] },
+            ]),
+            progress,
+            token,
+            outputChannel,
+            usageTracker,
+            new ReasoningKeyDialect(),
+            new AbortController().signal,
+        );
+
+        assert.strictEqual(outcome.reasoningContent, '摘一原文');
+    });
+
     test('still handles the plain-string reasoning dialect', async () => {
         const { progress, outputChannel, usageTracker, token } = streamingHarness();
         const outcome = await streamOpenAIResponse(
