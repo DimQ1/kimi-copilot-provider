@@ -4,6 +4,7 @@
 
 import * as vscode from 'vscode';
 import OpenAI from 'openai';
+import { KIMI_CODE_CONSOLE_URL } from './config';
 import { extractInStreamError } from './error-handlers';
 import { UsageTracker, hasUsage } from './usage';
 import {
@@ -227,7 +228,7 @@ export async function streamOpenAIResponse(
                 outputChannel.error(`Kimi stream error: ${inStreamError.message}`);
                 throw new vscode.LanguageModelError(
                     inStreamError.quotaExhausted
-                        ? `Kimi API: ${inStreamError.message}. Your Kimi quota or balance is exhausted — top up your account or check your plan: https://www.kimi.com/code/console`
+                        ? `Kimi API: ${inStreamError.message}. Your Kimi quota or balance is exhausted — top up your account or check your plan: ${KIMI_CODE_CONSOLE_URL}`
                         : `Kimi API reported an error while streaming: ${inStreamError.message}`,
                 );
             }

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **All console links now come from one constant**: the "top up your account or check your plan" text in the quota-exhausted message existed in three copies (`error-handlers.ts`, `api-client.ts`, the in-stream error path) and hardcoded `www.kimi.com/code/console`, while the button used a different domain. `KIMI_CODE_CONSOLE_URL` lives in `config.ts` and is used by the button, the critical-quota notification and all three messages, so they cannot drift apart again.
 - **"Open Kimi Console" opens the Kimi Code console**: the button went to `platform.kimi.ai/console`, the Moonshot Open Platform console that manages API keys for `api.moonshot.ai`. It does not show the Coding plan quota reported in the usage panel, so subscription users landed on a page they are not signed in to — the command and the critical-quota notification now open `www.kimi.ai/code/console` from a single shared constant.
 - **The usage summary is readable again**: "Kimi Copilot: Show Usage Stats" assembled a multi-line summary and passed it to `showInformationMessage`, which collapses newlines — quota, limits and token statistics arrived as one unreadable paragraph (only copying preserved the line breaks, and the `░` progress bars were noise). It now opens a quick pick: one row per limit with its reset hint on a line of its own, then the actions, then one row per local statistic.
 

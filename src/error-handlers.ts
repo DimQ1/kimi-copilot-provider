@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { KIMI_CODE_CONSOLE_URL } from './config';
 
 // ═══════════════════════════════════════════════════════════════════════
 // Error Handlers — GoF Chain of Responsibility pattern
@@ -105,7 +106,7 @@ class QuotaExhaustedHandler extends BaseErrorHandler {
 		if (!isQuotaExhaustedError(status, body)) return null;
 		const apiMsg = parseApiErrorBody(body);
 		return new vscode.LanguageModelError(
-			`Kimi API: ${apiMsg} (HTTP 429). Your Kimi quota or balance is exhausted — top up your account or check your plan: https://www.kimi.com/code/console`,
+			`Kimi API: ${apiMsg} (HTTP 429). Your Kimi quota or balance is exhausted — top up your account or check your plan: ${KIMI_CODE_CONSOLE_URL}`,
 		);
 	}
 }

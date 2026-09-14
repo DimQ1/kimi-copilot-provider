@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
 import { ConfigurationManager } from './config';
+import { KIMI_CODE_CONSOLE_URL } from './config';
 import { ModelRegistry } from './model-registry';
 import { KimiChatProvider } from './provider-class';
 import { UsageTracker } from './usage';
 import { KimiUsageClient } from './usage-client';
 import { registerAllCommands } from './commands';
-import { KIMI_CODE_CONSOLE_URL } from './commands/open-kimi-console';
 import { disposeUsageDetailsPanel } from './usage-webview';
 import { registerVideoChatParticipant } from './video-chat-participant';
 

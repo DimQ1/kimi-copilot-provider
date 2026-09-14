@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import OpenAI from 'openai';
+import { KIMI_CODE_CONSOLE_URL } from './config';
 import type { KimiRequest } from './types';
 import { createErrorChain, isContextLengthError } from './error-handlers';
 import {
@@ -370,7 +371,7 @@ export class KimiApiClient {
 			// Quota/balance-exhausted 429: dedicated message, no retry hint.
 			if (isQuotaExhaustedApiError(err)) {
 				return new vscode.LanguageModelError(
-					`Kimi API: ${apiMsg} (HTTP 429). Your Kimi quota or balance is exhausted — top up your account or check your plan: https://www.kimi.com/code/console`,
+					`Kimi API: ${apiMsg} (HTTP 429). Your Kimi quota or balance is exhausted — top up your account or check your plan: ${KIMI_CODE_CONSOLE_URL}`,
 				);
 			}
 

@@ -15,6 +15,16 @@ const MODELS_CACHE_KEY = 'kimiCopilot.serverModels';
 
 const DEFAULT_ENDPOINT = 'https://api.kimi.com/coding/v1/chat/completions';
 
+/**
+ * Kimi Code console — the managed Coding plan, where the subscription quota
+ * this extension reports is administered.
+ *
+ * Deliberately distinct from the Moonshot Open Platform console
+ * (`platform.kimi.ai/console`), which manages API keys for `api.moonshot.ai`
+ * and shows no Coding plan quota.
+ */
+export const KIMI_CODE_CONSOLE_URL = 'https://www.kimi.ai/code/console';
+
 const DEFAULT_API_MODEL_IDS: Readonly<Record<string, string>> = {
 	'kimi-k3': 'k3',
 	'kimi-k3-256k': 'k3-256k',
