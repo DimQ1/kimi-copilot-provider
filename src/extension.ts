@@ -5,6 +5,7 @@ import { KimiChatProvider } from './provider-class';
 import { UsageTracker } from './usage';
 import { KimiUsageClient } from './usage-client';
 import { registerAllCommands } from './commands';
+import { KIMI_CODE_CONSOLE_URL } from './commands/open-kimi-console';
 import { disposeUsageDetailsPanel } from './usage-webview';
 import { registerVideoChatParticipant } from './video-chat-participant';
 
@@ -157,7 +158,7 @@ function notifyQuotaThresholds(usageTracker: UsageTracker): void {
     if (level === 'critical') {
         void vscode.window.showErrorMessage(message, 'Open Kimi Console').then((selection) => {
             if (selection === 'Open Kimi Console') {
-                void vscode.env.openExternal(vscode.Uri.parse('https://platform.kimi.ai/console'));
+                void vscode.env.openExternal(vscode.Uri.parse(KIMI_CODE_CONSOLE_URL));
             }
             afterClose();
         }, afterClose);
