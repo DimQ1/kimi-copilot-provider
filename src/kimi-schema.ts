@@ -12,6 +12,26 @@
 export const MAX_NORMALIZED_SCHEMA_NODES = 50_000;
 export const MAX_NORMALIZED_SCHEMA_STRING_CHARS = 512 * 1024;
 
+/** JSON path of the schema root, used to report repaired nodes. */
+const SCHEMA_ROOT_PATH = '$';
+
+/**
+ * A Kimi-incompatible constraint the normalizer had to drop to keep a tool
+ * schema usable. Kimi tool schemas declare a single `type` per node, so an
+ * `enum`/`const` spanning several JSON types cannot be represented.
+ *
+ * Upstream kimi-code fails fast on such schemas because its own tools are
+ * authored by the user. Provider tool schemas come from VS Code extensions and
+ * MCP servers and cannot be fixed at the source, so the provider repairs them
+ * instead of failing the whole request, and reports the repair to the caller.
+ */
+export interface SchemaRepair {
+  /** JSON path of the repaired node, e.g. `$.properties.mode`. */
+  readonly path: string;
+  /** The unrepresentable keyword that was removed. */
+  readonly dropped: 'enum' | 'const';
+}
+
 interface ResolveBudget {
   nodes: number;
   stringChars: number;
@@ -120,16 +140,22 @@ const NUMERIC_STRUCTURE_KEYS = new Set([
  * property schemas omit `type` (for example enum-only MCP properties). This is
  * a provider-compatibility normalizer, not a complete JSON Schema compiler.
  */
-export function normalizeKimiToolSchema(schema: Record<string, unknown>): Record<string, unknown> {
-  return ensureKimiPropertyTypes(derefJsonSchema(schema));
+export function normalizeKimiToolSchema(
+  schema: Record<string, unknown>,
+  onRepair?: (repair: SchemaRepair) => void,
+): Record<string, unknown> {
+  return ensureKimiPropertyTypes(derefJsonSchema(schema), onRepair);
 }
 
-function ensureKimiPropertyTypes(schema: Record<string, unknown>): Record<string, unknown> {
+function ensureKimiPropertyTypes(
+  schema: Record<string, unknown>,
+  onRepair?: (repair: SchemaRepair) => void,
+): Record<string, unknown> {
   const normalized = cloneJsonValue(schema);
   if (!isRecord(normalized)) {
     throw new Error('JSON Schema root must normalize to an object.');
   }
-  recurseSchema(normalized);
+  recurseSchema(normalized, SCHEMA_ROOT_PATH, onRepair);
   return normalized;
 }
 
@@ -264,29 +290,39 @@ function parseJsonPointerArrayIndex(part: string): number | null {
   return Number(part);
 }
 
-function recurseSchema(node: unknown): void {
+function recurseSchema(
+  node: unknown,
+  path: string,
+  onRepair?: (repair: SchemaRepair) => void,
+): void {
   if (!isRecord(node)) return;
-  visitChildSchemas(node, normalizeProperty);
+  visitChildSchemas(node, path, (child, childPath) => normalizeProperty(child, childPath, onRepair));
 }
 
-function visitChildSchemas(node: Record<string, unknown>, visit: (schema: unknown) => void): void {
+function visitChildSchemas(
+  node: Record<string, unknown>,
+  path: string,
+  visit: (schema: unknown, path: string) => void,
+): void {
   for (const { key, kind } of CHILD_SCHEMA_SLOTS) {
     const value = node[key];
     if (kind === 'single') {
-      if (isRecord(value)) visit(value);
+      if (isRecord(value)) visit(value, `${path}.${key}`);
     } else if (kind === 'array') {
       if (Array.isArray(value)) {
-        for (const item of value) visit(item);
+        value.forEach((item, index) => visit(item, `${path}.${key}[${index}]`));
       }
     } else if (kind === 'map') {
       if (isRecord(value)) {
-        for (const item of Object.values(value)) visit(item);
+        for (const [name, item] of Object.entries(value)) {
+          visit(item, `${path}.${key}.${name}`);
+        }
       }
     } else if (kind === 'schema-or-array') {
       if (isRecord(value)) {
-        visit(value);
+        visit(value, `${path}.${key}`);
       } else if (Array.isArray(value)) {
-        for (const item of value) visit(item);
+        value.forEach((item, index) => visit(item, `${path}.${key}[${index}]`));
       }
     }
   }
@@ -299,44 +335,80 @@ function childSchemaKeysForParentType(parentType: StructuralJsonSchemaType): str
   });
 }
 
-function normalizeProperty(node: unknown): void {
+function normalizeProperty(
+  node: unknown,
+  path: string,
+  onRepair?: (repair: SchemaRepair) => void,
+): void {
   if (!isRecord(node)) return;
 
   if (!hasOwn(node, 'type') && !hasAnyKey(node, TYPE_COMPLETION_SKIP_KEYS)) {
     const enumValues = node['enum'];
     if (Array.isArray(enumValues) && enumValues.length > 0) {
-      node['type'] = inferTypeFromValues(enumValues);
+      node['type'] = inferTypeFromKeyword(node, 'enum', enumValues, path, onRepair);
     } else if (hasOwn(node, 'const')) {
-      node['type'] = inferTypeFromValues([node['const']]);
+      node['type'] = inferTypeFromKeyword(node, 'const', [node['const']], path, onRepair);
     } else {
       node['type'] = inferTypeFromStructure(node);
     }
   } else if (!hasAnyKey(node, TYPE_COMPLETION_SKIP_KEYS) && typeof node['type'] === 'string') {
     const enumValues = node['enum'];
     if (Array.isArray(enumValues) && enumValues.length > 0) {
-      try {
-        const inferred = inferTypeFromValues(enumValues);
-        if (node['type'] !== inferred) {
-          node['type'] = inferred;
-          removeIrrelevantStructureKeys(node, inferred);
-        }
-      } catch {
-        // Mixed enum types — leave as-is
+      const inferred = tryInferTypeFromValues(enumValues);
+      if (inferred === undefined) {
+        dropUnrepresentableKeyword(node, 'enum', path, onRepair);
+      } else if (node['type'] !== inferred) {
+        node['type'] = inferred;
+        removeIrrelevantStructureKeys(node, inferred);
       }
     } else if (hasOwn(node, 'const')) {
-      try {
-        const inferred = inferTypeFromValues([node['const']]);
-        if (node['type'] !== inferred) {
-          node['type'] = inferred;
-          removeIrrelevantStructureKeys(node, inferred);
-        }
-      } catch {
-        // same
+      const inferred = tryInferTypeFromValues([node['const']]);
+      if (inferred === undefined) {
+        dropUnrepresentableKeyword(node, 'const', path, onRepair);
+      } else if (node['type'] !== inferred) {
+        node['type'] = inferred;
+        removeIrrelevantStructureKeys(node, inferred);
       }
     }
   }
 
-  recurseSchema(node);
+  recurseSchema(node, path, onRepair);
+}
+
+/**
+ * Type to declare for a node whose only type hint is an `enum`/`const`. When
+ * the keyword spans several JSON types it is dropped and `string` is used, the
+ * type every JSON scalar has a faithful textual spelling in.
+ */
+function inferTypeFromKeyword(
+  node: Record<string, unknown>,
+  keyword: 'enum' | 'const',
+  values: unknown[],
+  path: string,
+  onRepair?: (repair: SchemaRepair) => void,
+): JsonSchemaType {
+  const inferred = tryInferTypeFromValues(values);
+  if (inferred !== undefined) return inferred;
+  dropUnrepresentableKeyword(node, keyword, path, onRepair);
+  return inferTypeFromStructure(node);
+}
+
+function tryInferTypeFromValues(values: unknown[]): JsonSchemaType | undefined {
+  try {
+    return inferTypeFromValues(values);
+  } catch {
+    return undefined;
+  }
+}
+
+function dropUnrepresentableKeyword(
+  node: Record<string, unknown>,
+  keyword: 'enum' | 'const',
+  path: string,
+  onRepair?: (repair: SchemaRepair) => void,
+): void {
+  delete node[keyword];
+  onRepair?.({ path, dropped: keyword });
 }
 
 function removeIrrelevantStructureKeys(node: Record<string, unknown>, newType: JsonSchemaType): void {

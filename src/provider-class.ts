@@ -404,7 +404,12 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
             // ── Select tools BEFORE context estimation so top-level tool ──
             // schemas are counted in the token/body estimate (kimi-code
             // commit c0b61c6e5 counts the full request, not just messages).
-            const availableTools = convertTools(toolCallingEnabled, options.tools);
+            const availableTools = convertTools(toolCallingEnabled, options.tools, (toolName, repair) =>
+                this.outputChannel.warn(
+                    `Tool "${toolName}" declares ${repair.dropped} values of mixed JSON types at ${repair.path}; ` +
+                        `Kimi tool schemas support a single type per property, so the constraint was dropped.`,
+                ),
+            );
             const dynamicToolSelection = selectDynamicTools(
                 availableTools,
                 normalizedMessages,

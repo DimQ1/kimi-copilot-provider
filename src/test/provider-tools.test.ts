@@ -12,6 +12,68 @@ suite('convertTools', () => {
         assert.strictEqual(result, undefined);
     });
 
+    suite('mixed-type enum repair', () => {
+        test('drops an unrepresentable enum instead of failing the whole request', () => {
+            const repairs: string[] = [];
+            const tools = convertTools(
+                true,
+                [{
+                    name: 'mixedEnum',
+                    description: 'desc',
+                    inputSchema: {
+                        type: 'object',
+                        properties: { mode: { enum: ['auto', 1] } },
+                    },
+                }] as unknown as vscode.LanguageModelChatTool[],
+                (toolName, repair) => repairs.push(`${toolName}:${repair.path}:${repair.dropped}`),
+            );
+
+            assert.strictEqual(tools?.length, 1);
+            const properties = tools?.[0]?.function.parameters?.['properties'] as Record<string, unknown>;
+            assert.deepStrictEqual(properties['mode'], { type: 'string' });
+            assert.deepStrictEqual(repairs, ['mixedEnum:$.properties.mode:enum']);
+        });
+
+        test('keeps a uniform enum intact', () => {
+            const repairs: string[] = [];
+            const tools = convertTools(
+                true,
+                [{
+                    name: 'uniformEnum',
+                    description: 'desc',
+                    inputSchema: { type: 'object', properties: { mode: { enum: ['auto', 'manual'] } } },
+                }] as unknown as vscode.LanguageModelChatTool[],
+                (toolName, repair) => repairs.push(`${toolName}:${repair.path}`),
+            );
+
+            const properties = tools?.[0]?.function.parameters?.['properties'] as Record<string, unknown>;
+            assert.deepStrictEqual(properties['mode'], { enum: ['auto', 'manual'], type: 'string' });
+            assert.deepStrictEqual(repairs, []);
+        });
+
+        test('drops an unrepresentable enum that sits next to a declared type', () => {
+            const repairs: string[] = [];
+            const tools = convertTools(
+                true,
+                [{
+                    name: 'typedMixedEnum',
+                    description: 'desc',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            retries: { type: 'number', enum: [1, 'unlimited'] },
+                        },
+                    },
+                }] as unknown as vscode.LanguageModelChatTool[],
+                (toolName, repair) => repairs.push(`${toolName}:${repair.path}:${repair.dropped}`),
+            );
+
+            const properties = tools?.[0]?.function.parameters?.['properties'] as Record<string, unknown>;
+            assert.deepStrictEqual(properties['retries'], { type: 'number' });
+            assert.deepStrictEqual(repairs, ['typedMixedEnum:$.properties.retries:enum']);
+        });
+    });
+
     suite('selectDynamicTools', () => {
         test('loads relevant tools as bounded message-level declarations', () => {
             const tools: KimiTool[] = Array.from({ length: 40 }, (_, index) => ({

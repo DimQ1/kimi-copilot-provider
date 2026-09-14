@@ -4,7 +4,7 @@
 // tool-size limits (re-exported via the provider.ts barrel).
 
 import * as vscode from 'vscode';
-import { normalizeKimiToolSchema } from './kimi-schema';
+import { normalizeKimiToolSchema, type SchemaRepair } from './kimi-schema';
 import { formatBytes } from './context-tracker';
 import type { KimiMessage, KimiTool } from './types';
 
@@ -126,6 +126,7 @@ export function selectDynamicTools(
 export function convertTools(
     toolCallingCapability: boolean | undefined,
     tools: readonly vscode.LanguageModelChatTool[] | undefined,
+    onSchemaRepair?: (toolName: string, repair: SchemaRepair) => void,
 ): KimiTool[] | undefined {
     if (!toolCallingCapability || !tools || tools.length === 0) {
         return undefined;
@@ -146,7 +147,12 @@ export function convertTools(
         const rawParams = tool.inputSchema as Record<string, unknown> | undefined;
         const parameters =
             rawParams !== undefined && Object.keys(rawParams).length > 0
-                ? normalizeKimiToolSchema(rawParams)
+                ? normalizeKimiToolSchema(
+                    rawParams,
+                    onSchemaRepair === undefined
+                        ? undefined
+                        : (repair) => onSchemaRepair(tool.name, repair),
+                )
                 : undefined;
         const convertedTool: KimiTool = {
             type: 'function' as const,
