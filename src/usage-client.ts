@@ -103,10 +103,36 @@ function resetHintFrom(raw: Record<string, unknown>): string | undefined {
 	for (const key of ['reset_in', 'resetIn', 'ttl', 'window']) {
 		const seconds = toInt(raw[key]);
 		if (seconds !== null && seconds > 0) {
-			return `resets in ${formatDuration(seconds)}`;
+			return formatResetHint(seconds, Date.now() + seconds * 1000);
 		}
 	}
 	return undefined;
+}
+
+/**
+ * Past this horizon a countdown stops being useful: "resets in 6d 23h 55m"
+ * tells you how long, not *when*, and the window that matters is a weekly plan.
+ */
+const RESET_DATE_THRESHOLD_SECONDS = 86_400;
+
+/** Absolute reset moment, e.g. `Sep 21, 09:41`; the year is added when it differs. */
+export function formatResetMoment(date: Date): string {
+	const sameYear = date.getFullYear() === new Date().getFullYear();
+	return date.toLocaleString('en-US', {
+		month: 'short',
+		day: 'numeric',
+		...(sameYear ? {} : { year: 'numeric' }),
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false,
+	});
+}
+
+/** Countdown, with the actual moment appended for day- and week-scale windows. */
+function formatResetHint(totalSeconds: number, atMs: number): string {
+	const duration = `resets in ${formatDuration(totalSeconds)}`;
+	if (totalSeconds < RESET_DATE_THRESHOLD_SECONDS) return duration;
+	return `${duration} (${formatResetMoment(new Date(atMs))})`;
 }
 
 export function formatResetTime(val: string): string {
@@ -121,7 +147,7 @@ export function formatResetTime(val: string): string {
 	if (!Number.isFinite(parsed)) return `resets at ${val}`;
 	const diffSec = Math.floor((parsed - Date.now()) / 1000);
 	if (diffSec <= 0) return 'reset';
-	return `resets in ${formatDuration(diffSec)}`;
+	return formatResetHint(diffSec, parsed);
 }
 
 export function formatDuration(totalSeconds: number): string {

@@ -5,6 +5,7 @@ import {
 	MAX_USAGE_RESPONSE_BYTES,
 	parseManagedUsagePayload,
 	formatResetTime,
+	formatResetMoment,
 	formatDuration,
 } from '../usage-client';
 import type { KimiManagedUsage } from '../types';
@@ -105,9 +106,37 @@ suite('formatResetTime', () => {
 		assert.ok(text.startsWith('resets in'));
 	});
 
+	test('keeps the countdown alone when the reset is hours away', () => {
+		const future = new Date(Date.now() + 2 * 60 * 60 * 1000);
+		const text = formatResetTime(future.toISOString());
+		assert.ok(!text.includes('('), text);
+	});
+
+	test('appends the date once the reset is a day or more away', () => {
+		const future = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+		const text = formatResetTime(future.toISOString());
+		assert.match(text, /^resets in \d+d /, text);
+		assert.ok(text.includes('(') && text.endsWith(')'), text);
+		assert.match(text, /\([A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}\)/, text);
+	});
+
 	test('returns reset for past timestamps', () => {
 		const past = new Date(Date.now() - 1000).toISOString();
 		assert.strictEqual(formatResetTime(past), 'reset');
+	});
+});
+
+suite('formatResetMoment', () => {
+	test('renders month, day and 24h time', () => {
+		const text = formatResetMoment(new Date(2026, 8, 21, 9, 41));
+		assert.ok(text.startsWith('Sep'), text);
+		assert.ok(text.includes('21'), text);
+		assert.ok(text.includes('09:41'), text);
+	});
+
+	test('adds the year when it is not the current one', () => {
+		const text = formatResetMoment(new Date(2099, 0, 5, 18, 5));
+		assert.ok(text.includes('2099'), text);
 	});
 });
 
