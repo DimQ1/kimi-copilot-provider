@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **The usage indicator is back on the right-hand side of the status bar**: it was moved to the left in 1.11.12, which is not where it belongs. The richer tooltip added in that release is kept.
+
 ## [1.11.12] - 2026-09-14
 
 ### Changed

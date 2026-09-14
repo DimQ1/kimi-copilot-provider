@@ -33,11 +33,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         new vscode.Disposable(disposeUsageDetailsPanel),
     );
 
-    // Copilot surfaces session information in the bottom-left corner of the
-    // window; this item lives on the same side, with the full figures in its
-    // tooltip and the usage panel one click away.
+    // Right-aligned: the figures themselves live in the tooltip, and the full
+    // usage panel is one click away.
     const statusBar = vscode.window.createStatusBarItem(
-        vscode.StatusBarAlignment.Left,
+        vscode.StatusBarAlignment.Right,
         100,
     );
     statusBar.command = 'kimi-copilot.showUsagePopup';
