@@ -119,6 +119,54 @@ export class UsageTracker implements vscode.Disposable {
 		return this.getQuotaOrTokenSummary();
 	}
 
+	private percentOf(row: KimiUsageRow): number {
+		return row.limit > 0 ? Math.round((row.used / row.limit) * 100) : 0;
+	}
+
+	private usedAndLeft(row: KimiUsageRow): string {
+		const left = Math.max(0, row.limit - row.used);
+		return `${row.used.toLocaleString('en-US')} / ${row.limit.toLocaleString('en-US')} used · ${left.toLocaleString('en-US')} left`;
+	}
+
+	/**
+	 * Markdown for the status bar tooltip — the same figures as the usage panel,
+	 * so the information window sits in the bottom-left corner where the item is.
+	 * Markdown hard breaks are two trailing spaces plus a newline.
+	 */
+	getStatusBarMarkdown(): string {
+		const lines: string[] = ['**Kimi Copilot**'];
+
+		const context = this.contextStats;
+		if (context && context.limit > 0) {
+			lines.push(
+				`Context **${String(Math.round(context.ratio * 100))}%** — ${context.tokens.toLocaleString('en-US')} / ${context.limit.toLocaleString('en-US')} tokens`,
+			);
+		}
+
+		const summary = this.quota?.summary;
+		if (summary && summary.limit > 0) {
+			const reset = summary.resetHint ? ` · ${summary.resetHint}` : '';
+			lines.push(`Plan quota **${String(this.percentOf(summary))}%** — ${this.usedAndLeft(summary)}${reset}`);
+		}
+		for (const row of this.quota?.limits ?? []) {
+			if (row.limit <= 0) continue;
+			const reset = row.resetHint ? ` · ${row.resetHint}` : '';
+			lines.push(`${row.label} **${String(this.percentOf(row))}%** — ${this.usedAndLeft(row)}${reset}`);
+		}
+
+		const stats = this.stats;
+		lines.push(
+			`Local stats ${stats.requestCount.toLocaleString('en-US')} requests · ${stats.totalTokens.toLocaleString('en-US')} tokens (${stats.cachedTokens.toLocaleString('en-US')} cached)`,
+		);
+		if (this.quotaError) {
+			lines.push(`$(warning) ${this.quotaError}`);
+		}
+
+		lines.push('');
+		lines.push('_Click for the full usage panel._');
+		return lines.join('  \n');
+	}
+
 	private getQuotaOrTokenSummary(): string {
 		const summary = this.quota?.summary;
 		if (summary && summary.limit > 0) {

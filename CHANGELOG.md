@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The usage indicator now sits in the bottom-left and its tooltip carries the figures**: the status bar item was right-aligned with a one-line static tooltip, so the information window never appeared where Copilot puts it. It is left-aligned now, and its tooltip lists the session context, every plan quota row with its reset hint (dates included for day-scale windows) and the local totals, while a click still opens the full panel.
 - **The usage panel leads with session information, then the plan, then local statistics**: it used to open with the plan quota, so the first thing in view had nothing to do with the conversation in progress. It now starts with a Session row — context window usage in tokens and percent, plus the same advice the context thresholds use once the window fills up — and the remaining rows sit under `Plan quota`, `Actions` and `Local stats` headers.
 
 ### Fixed

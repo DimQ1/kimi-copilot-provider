@@ -144,6 +144,25 @@ suite('UsageTracker', () => {
 		assert.strictEqual(tracker.getContextStats(), null);
 	});
 
+	test('getStatusBarMarkdown lists context, quota rows and local stats', () => {
+		const tracker = new UsageTracker(memento);
+		tracker.recordUsage({ prompt_tokens: 10, completion_tokens: 20, total_tokens: 30, cached_tokens: 5 });
+		tracker.setContextStats({ tokens: 4096, limit: 1_048_576, ratio: 0.0039, status: 'ok' });
+		tracker.setQuota({
+			summary: { label: 'Weekly limit', used: 41, limit: 100, resetHint: 'resets in 6d (Sep 21, 09:41)' },
+			limits: [{ label: '5h limit', used: 3, limit: 100, resetHint: 'resets in 26m' }],
+			extraUsage: null,
+		});
+
+		const markdown = tracker.getStatusBarMarkdown();
+		assert.ok(markdown.includes('Context **0%**'), markdown);
+		assert.ok(markdown.includes('Plan quota **41%**'), markdown);
+		assert.ok(markdown.includes('resets in 6d (Sep 21, 09:41)'), markdown);
+		assert.ok(markdown.includes('5h limit **3%**'), markdown);
+		assert.ok(markdown.includes('resets in 26m'), markdown);
+		assert.ok(markdown.includes('1 requests'), markdown);
+	});
+
 	test('getHighestQuotaUsage returns the highest ratio', () => {
 		const tracker = new UsageTracker(memento);
 		tracker.setQuota({
