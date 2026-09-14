@@ -18,7 +18,7 @@ VS Code extension that registers **Kimi K3 and K2.x** models as a custom languag
 
 ## How It Works
 
-The extension implements the `vscode.lm.LanguageModelChatProvider` API (stabilized in VS Code 1.93+) and forwards chat requests to the Kimi API:
+The extension implements the `vscode.lm.LanguageModelChatProvider` API (requires VS Code 1.106+) and forwards chat requests to the Kimi API:
 
 ```
 POST https://api.kimi.com/coding/v1/chat/completions
@@ -96,7 +96,7 @@ src/
 ├── config.ts      # ConfigurationManager: settings + SecretStorage API key
 ├── extension.ts   # activate(): registers provider and commands
 ├── models.ts      # Model registry + LanguageModelChatInformation mapping
-├── provider.ts    # KimiChatProvider implements LanguageModelChatProvider
+├── provider-class.ts # KimiChatProvider implements LanguageModelChatProvider
 ├── video-client.ts # Files API upload, processing, video chat request, cleanup
 ├── video-flow.ts  # Shared file picker and video API configuration
 ├── video-chat-participant.ts # @kimi /video Chat integration
@@ -159,7 +159,7 @@ The extension tracks token usage reported by the Kimi API (prompt, completion, t
 
 ## Requirements
 
-- VS Code **1.93.0** or higher
+- VS Code **1.106.0** or higher
 - Node.js 18+
 - Active Kimi API key
 

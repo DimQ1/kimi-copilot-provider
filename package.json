@@ -15,7 +15,7 @@
   },
   "homepage": "https://github.com/DimQ1/kimi-copilot-provider#readme",
   "engines": {
-    "vscode": "^1.93.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "AI",
@@ -406,7 +406,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
-    "@types/vscode": "^1.93.0",
+    "@types/vscode": "1.106.0",
     "@typescript-eslint/parser": "^8.0.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^2.4.1",

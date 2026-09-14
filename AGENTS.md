@@ -100,7 +100,7 @@ Precedence: per-model config > global setting > hard-coded model default.
 
 ### Transliterate optimizer (v1.8.0+)
 
-`kimiCopilot.modelConfigs.<model>.transliterate: true` transliterates Cyrillic request content to Latin before sending (in `provider.ts` after `convertMessages`, before the context estimator). Measured effect: 5.3 → 2.7 bytes/token, ~2× smaller request bodies for Cyrillic-heavy chats — delays hitting the 2 MiB body cap. K3 answers in Russian anyway. Implementation: `src/transliterate.ts` (GOST-style mapping, fast-path skips pure-ASCII, images/tool ids/names untouched). Default: off.
+`kimiCopilot.modelConfigs.<model>.transliterate: true` transliterates Cyrillic request content to Latin before sending (in `provider-class.ts` after `convertMessages`, before the context estimator). Measured effect: 5.3 → 2.7 bytes/token, ~2× smaller request bodies for Cyrillic-heavy chats — delays hitting the 2 MiB body cap. K3 answers in Russian anyway. Implementation: `src/transliterate.ts` (GOST-style mapping, fast-path skips pure-ASCII, images/tool ids/names untouched). Default: off.
 
 ## K2.7 API Constraints
 
@@ -115,7 +115,7 @@ Precedence: per-model config > global setting > hard-coded model default.
 - **`languageModelChatProviders` contribution required** — declare in `package.json` → `contributes.languageModelChatProviders` with `vendor` + `displayName`. Without this, the provider won't be recognized.
 - **Vendor must match everywhere**: `package.json` contribution `.vendor` === 1st arg to `registerLanguageModelChatProvider()` === `"kimi-copilot"`.
 - **Settings prefix**: All user-facing settings use `kimiCopilot.*` namespace.
-- **VS Code API version**: Targets `^1.93.0` engines.
+- **VS Code API version**: Targets `^1.106.0` engines, with `@types/vscode` pinned to exactly `1.106.0`. The pin is deliberate: a caret range resolves to the newest 1.x release, which silently lets the code use APIs that do not exist in the declared minimum. Verified by compiling against `@types/vscode@1.105.0` (20 errors: no `registerLanguageModelChatProvider`, no `LanguageModelChatProvider`/`LanguageModelResponsePart`) and `1.106.0` (clean).
 
 ## Key Gotchas
 
