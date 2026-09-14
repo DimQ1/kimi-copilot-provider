@@ -128,6 +128,22 @@ suite('UsageTracker', () => {
 		assert.strictEqual(saved!.summary?.used, 41);
 	});
 
+	test('getContextStats exposes the session estimate and clears on reset', () => {
+		const tracker = new UsageTracker(memento);
+		assert.strictEqual(tracker.getContextStats(), null);
+
+		tracker.setContextStats({ tokens: 4096, limit: 1_048_576, ratio: 0.0039, status: 'ok' });
+		assert.strictEqual(tracker.getContextStats()!.tokens, 4096);
+
+		// The getter hands out a copy: callers must not mutate tracker state.
+		const snapshot = tracker.getContextStats()!;
+		snapshot.tokens = 99;
+		assert.strictEqual(tracker.getContextStats()!.tokens, 4096);
+
+		tracker.reset();
+		assert.strictEqual(tracker.getContextStats(), null);
+	});
+
 	test('getHighestQuotaUsage returns the highest ratio', () => {
 		const tracker = new UsageTracker(memento);
 		tracker.setQuota({

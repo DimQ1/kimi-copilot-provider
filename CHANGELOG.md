@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The usage panel leads with session information, then the plan, then local statistics**: it used to open with the plan quota, so the first thing in view had nothing to do with the conversation in progress. It now starts with a Session row — context window usage in tokens and percent, plus the same advice the context thresholds use once the window fills up — and the remaining rows sit under `Plan quota`, `Actions` and `Local stats` headers.
+
 ### Fixed
 
 - **Reset hints now include the date once the window is a day or longer**: a countdown alone ("resets in 6d 23h 55m") says how long, not when, which is the wrong shape for a weekly plan. Past 24 hours the absolute moment is appended — "resets in 6d 23h 55m (Sep 21, 09:41)" — and the year appears when it differs; hour-scale windows keep the short form.

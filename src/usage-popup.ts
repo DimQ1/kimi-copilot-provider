@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { UsageTracker } from './usage';
+import type { ContextStats, UsageTracker } from './usage';
 import { showUsageDetailsPanel } from './usage-webview';
 
 /** Actions offered by the usage picker. */
@@ -30,6 +30,30 @@ function statPickItem(label: string, value: number): UsagePickItem {
 	return { label, description: value.toLocaleString('en-US') };
 }
 
+/** Advice that matches the status the context tracker reports for the session. */
+const CONTEXT_HINTS: Partial<Record<ContextStats['status'], string>> = {
+	warning: 'Approaching the context limit — consider starting a new chat',
+	critical: 'Close to the context limit — start a new chat soon',
+	exceeded: 'Over the context limit — the next request will be rejected',
+};
+
+/**
+ * Session row, mirroring what Copilot's Session Info leads with: how much of
+ * the context window this conversation is holding right now. It comes first
+ * because it describes the *session*, while the quota rows below describe the
+ * *plan*, and the local statistics describe the whole install.
+ */
+function contextPickItem(context: ContextStats | null): UsagePickItem {
+	if (!context || context.limit <= 0) {
+		return { label: '$(graph) Context window', description: 'No estimate yet — send a message' };
+	}
+	return {
+		label: `$(graph) Context window — ${formatPercent(context.ratio)}`,
+		description: `${context.tokens.toLocaleString('en-US')} / ${context.limit.toLocaleString('en-US')} tokens`,
+		detail: CONTEXT_HINTS[context.status],
+	};
+}
+
 export async function showUsageQuickPick(
 	context: vscode.ExtensionContext,
 	usageTracker: UsageTracker,
@@ -40,6 +64,10 @@ export async function showUsageQuickPick(
 	const summary = quota?.summary;
 	const items: UsagePickItem[] = [];
 
+	items.push({ label: 'Session', kind: vscode.QuickPickItemKind.Separator });
+	items.push(contextPickItem(usageTracker.getContextStats()));
+
+	items.push({ label: 'Plan quota', kind: vscode.QuickPickItemKind.Separator });
 	if (summary && summary.limit > 0) {
 		items.push(quotaPickItem('Kimi Code quota', summary.used, summary.limit, summary.resetHint));
 	} else if (error) {

@@ -103,6 +103,11 @@ export class UsageTracker implements vscode.Disposable {
 		this._onDidChange.fire();
 	}
 
+	/** Latest context estimate for the active chat session, if a message was sent. */
+	getContextStats(): ContextStats | null {
+		return this.contextStats ? { ...this.contextStats } : null;
+	}
+
 	/** One-line summary for the status bar. */
 	getStatusBarText(): string {
 		if (this.contextStats) {
