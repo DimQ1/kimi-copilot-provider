@@ -407,14 +407,14 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "1.106.0",
-    "@typescript-eslint/parser": "^8.0.0",
+    "@typescript-eslint/parser": "^8.70.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^2.4.1",
     "cross-env": "^7.0.3",
-    "eslint": "^9.0.0",
-    "prettier": "^3.3.0",
+    "eslint": "^9.39.5",
+    "prettier": "^3.9.6",
     "typescript": "^5.4.0",
-    "typescript-eslint": "^8.0.0"
+    "typescript-eslint": "^8.70.0"
   },
   "dependencies": {
     "openai": "^6.49.0"
