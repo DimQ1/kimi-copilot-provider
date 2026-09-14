@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The status bar card is laid out like the Copilot status panel**: it opens with a banner (the quota resets automatically, or a warning once a limit is close), then one block per quota with a ten-cell bar, the counts and the reset hint on their own line, then the Session row and the Local stats, and closes with the action links. Markdown cannot host a real progress element, so the bar is drawn with block glyphs; the figures are the ones this extension actually has.
+
 ## [1.11.14] - 2026-09-14
 
 ### Changed

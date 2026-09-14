@@ -144,7 +144,7 @@ suite('UsageTracker', () => {
 		assert.strictEqual(tracker.getContextStats(), null);
 	});
 
-	test('getStatusBarMarkdown builds the tooltip card with sections and buttons', () => {
+	test('getStatusBarMarkdown builds the card with bars, sections and buttons', () => {
 		const tracker = new UsageTracker(memento);
 		tracker.recordUsage({ prompt_tokens: 10, completion_tokens: 20, total_tokens: 30, cached_tokens: 5 });
 		tracker.setContextStats({ tokens: 4096, limit: 1_048_576, ratio: 0.0039, status: 'ok' });
@@ -155,25 +155,44 @@ suite('UsageTracker', () => {
 		});
 
 		const markdown = tracker.getStatusBarMarkdown();
+		// Quota blocks: label, bar, counts, reset hint.
+		assert.ok(markdown.includes('**Kimi Code quota**'), markdown);
+		assert.ok(markdown.includes('▰▰▰▰▱▱▱▱▱▱ 41% used'), markdown);
+		assert.ok(markdown.includes('41 / 100 used · 59 left · resets in 6d (Sep 21, 09:41)'), markdown);
+		assert.ok(markdown.includes('**5h limit**'), markdown);
+		assert.ok(markdown.includes('resets in 26m'), markdown);
+		// Session and totals.
 		assert.ok(markdown.includes('**Session**'), markdown);
-		assert.ok(markdown.includes('Context window — 0%'), markdown);
-		assert.ok(markdown.includes('**Plan quota**'), markdown);
-		assert.ok(markdown.includes('Kimi Code quota 41%'), markdown);
-		assert.ok(markdown.includes('resets in 6d (Sep 21, 09:41)'), markdown);
-		assert.ok(markdown.includes('5h limit 3%'), markdown);
+		assert.ok(markdown.includes('4,096 / 1,048,576 tokens'), markdown);
 		assert.ok(markdown.includes('**Local stats**'), markdown);
 		assert.ok(markdown.includes('1 requests'), markdown);
-		// The bottom row is the button strip: command links, one per action.
+		// Banner line mirrors the quota notice Copilot shows.
+		assert.ok(markdown.includes('Quota resets automatically — resets in 6d'), markdown);
+		// Bottom row is the button strip: command links, one per action.
 		assert.ok(markdown.includes('[Open details](command:kimi-copilot.showUsageStats)'), markdown);
 		assert.ok(markdown.includes('[Refresh](command:kimi-copilot.refreshQuota)'), markdown);
 		assert.ok(markdown.includes('[Kimi console](command:kimi-copilot.openKimiConsole)'), markdown);
 	});
 
+	test('getStatusBarMarkdown warns when a quota is nearly exhausted', () => {
+		const tracker = new UsageTracker(memento);
+		tracker.setQuota({
+			summary: { label: 'Weekly limit', used: 95, limit: 100, resetHint: 'resets in 2d' },
+			limits: [],
+			extraUsage: null,
+		});
+
+		const markdown = tracker.getStatusBarMarkdown();
+		assert.ok(markdown.includes('Weekly limit is at 95%'), markdown);
+		assert.ok(markdown.includes('▰▰▰▰▰▰▰▰▰▰ 95% used'), markdown);
+	});
+
 	test('getStatusBarMarkdown says so when there is nothing to show yet', () => {
 		const tracker = new UsageTracker(memento);
 		const markdown = tracker.getStatusBarMarkdown();
-		assert.ok(markdown.includes('no estimate yet'), markdown);
+		assert.ok(markdown.includes('Quota data is not loaded yet'), markdown);
 		assert.ok(markdown.includes('No quota data yet'), markdown);
+		assert.ok(markdown.includes('No estimate yet'), markdown);
 		assert.ok(!markdown.includes('undefined'), markdown);
 	});
 

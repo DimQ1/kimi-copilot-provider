@@ -123,55 +123,82 @@ export class UsageTracker implements vscode.Disposable {
 		return row.limit > 0 ? Math.round((row.used / row.limit) * 100) : 0;
 	}
 
-	private usedAndLeft(row: KimiUsageRow): string {
-		const left = Math.max(0, row.limit - row.used);
-		return `${row.used.toLocaleString('en-US')} / ${row.limit.toLocaleString('en-US')} used · ${left.toLocaleString('en-US')} left`;
+	/**
+	 * Ten-cell bar for the tooltip card. The Copilot status panel draws a real
+	 * progress element, which markdown cannot; block glyphs are the closest an
+	 * extension gets.
+	 */
+	private progressBar(ratio: number, width = 10): string {
+		const clamped = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
+		const filled = Math.round(clamped * width);
+		return `${'▰'.repeat(filled)}${'▱'.repeat(width - filled)}`;
+	}
+
+	private quotaBlock(label: string, row: KimiUsageRow): string[] {
+		const remaining = Math.max(0, row.limit - row.used);
+		const reset = row.resetHint ? ` · ${row.resetHint}` : '';
+		return [
+			`**${label}**  `,
+			`${this.progressBar(row.used / row.limit)} ${String(this.percentOf(row))}% used  `,
+			`${row.used.toLocaleString('en-US')} / ${row.limit.toLocaleString('en-US')} used · ${remaining.toLocaleString('en-US')} left${reset}  `,
+			'',
+		];
+	}
+
+	/** Banner line, the equivalent of the notice Copilot puts above its credits. */
+	private calloutLine(): string {
+		if (this.quotaError) {
+			return `$(warning) ${this.quotaError}`;
+		}
+		const highest = this.getHighestQuotaUsage();
+		if (highest && highest.ratio >= 0.8) {
+			return `$(warning) ${highest.row.label} is at ${String(Math.round(highest.ratio * 100))}% — requests fail once the limit is reached.`;
+		}
+		const summary = this.quota?.summary;
+		if (summary && summary.limit > 0 && summary.resetHint) {
+			return `$(info) Quota resets automatically — ${summary.resetHint}.`;
+		}
+		return '$(info) Quota data is not loaded yet.';
 	}
 
 	/**
-	 * Markdown card for the status bar tooltip. The item sits in the
-	 * bottom-right corner, so hovering it shows the figures there, and the
-	 * command links at the bottom act as buttons (they require a trusted
-	 * MarkdownString). Hard breaks are two trailing spaces plus a newline.
+	 * Markdown card for the status bar tooltip, laid out like the Copilot status
+	 * panel: a banner, one block per quota with a bar, the session row, the local
+	 * totals, and a closing row of action links. The item sits in the
+	 * bottom-right corner, so hovering it shows all of this there. The links need
+	 * a trusted MarkdownString to fire. Hard breaks are two trailing spaces.
 	 */
 	getStatusBarMarkdown(): string {
-		const lines: string[] = ['**Kimi Copilot usage**', ''];
+		const lines: string[] = ['**Kimi Copilot usage**', '', this.calloutLine(), ''];
+
+		const summary = this.quota?.summary;
+		const limitedRows = (this.quota?.limits ?? []).filter((row) => row.limit > 0);
+		const hasSummary = summary !== undefined && summary !== null && summary.limit > 0;
+		if (hasSummary) {
+			lines.push(...this.quotaBlock('Kimi Code quota', summary));
+		}
+		for (const row of limitedRows) {
+			lines.push(...this.quotaBlock(row.label, row));
+		}
+		if (!hasSummary && limitedRows.length === 0) {
+			lines.push('**Plan quota**  ', 'No quota data yet — use Refresh.', '');
+		}
 
 		const context = this.contextStats;
 		lines.push('**Session**  ');
-		lines.push(
-			context && context.limit > 0
-				? `$(graph) Context window — ${String(Math.round(context.ratio * 100))}% · ${context.tokens.toLocaleString('en-US')} / ${context.limit.toLocaleString('en-US')} tokens`
-				: '$(graph) Context window — no estimate yet',
-		);
-		lines.push('');
-
-		lines.push('**Plan quota**  ');
-		const summary = this.quota?.summary;
-		const limitedRows = (this.quota?.limits ?? []).filter((row) => row.limit > 0);
-		if (summary && summary.limit > 0) {
+		if (context && context.limit > 0) {
+			lines.push(`${this.progressBar(context.ratio)} ${String(Math.round(context.ratio * 100))}% used  `);
 			lines.push(
-				`$(graph) **Kimi Code quota ${String(this.percentOf(summary))}%** — ${this.usedAndLeft(summary)}  `,
+				`${context.tokens.toLocaleString('en-US')} / ${context.limit.toLocaleString('en-US')} tokens  `,
 			);
-			if (summary.resetHint) {
-				lines.push(`${summary.resetHint}  `);
-			}
+		} else {
+			lines.push('No estimate yet — send a message.  ');
 		}
-		for (const row of limitedRows) {
-			lines.push(`$(graph) **${row.label} ${String(this.percentOf(row))}%** — ${this.usedAndLeft(row)}  `);
-			if (row.resetHint) {
-				lines.push(`${row.resetHint}  `);
-			}
-		}
-		if ((!summary || summary.limit <= 0) && limitedRows.length === 0) {
-			lines.push(this.quotaError ? `$(warning) ${this.quotaError}` : 'No quota data yet — use Refresh');
-		}
-		lines.push('');
 
 		const stats = this.stats;
-		lines.push('**Local stats**  ');
+		lines.push('', '**Local stats**  ');
 		lines.push(
-			`${stats.requestCount.toLocaleString('en-US')} requests · ${stats.totalTokens.toLocaleString('en-US')} tokens (${stats.cachedTokens.toLocaleString('en-US')} cached)`,
+			`${stats.requestCount.toLocaleString('en-US')} requests · ${stats.totalTokens.toLocaleString('en-US')} tokens (${stats.cachedTokens.toLocaleString('en-US')} cached)  `,
 		);
 		lines.push('', '---');
 		lines.push(
