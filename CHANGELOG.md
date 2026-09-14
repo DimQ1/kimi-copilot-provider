@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.18] - 2026-09-15
+
+### Fixed
+
+- **One malformed tool schema no longer fails the whole request**: some MCP servers and extensions declare `enum`/`const` values of mixed JSON types (for example `enum: ['auto', 1]`). Kimi tool schemas declare a single `type` per node, so the normalizer threw, the throw reached request setup, and chat failed before the model ran with `Request setup failed: Error: Mixed JSON Schema enum or const types are not supported by Kimi tool schemas.` Upstream kimi-code fails fast because its tool schemas are authored by the user; provider schemas come from extensions and cannot be fixed at the source, so the unrepresentable `enum`/`const` is now dropped, the node's type falls back to its structural hint (`string` when there is none), and the repair is reported to the Kimi Copilot output channel with the tool name and JSON path.
+
+## [1.11.17] - 2026-09-15
+
+### Fixed
+
+- **Thinking shows the full chain of thought, not the summary**: newer Kimi models may send both `reasoning_content` (the full reasoning text) and `reasoning_details` (display summaries) in the same delta. The provider preferred the structured summaries, so the short summary was displayed instead of the full thinking text. Inline `reasoning_content` now wins for display and summaries from the same delta stay hidden, while `reasoning_details` elements are still accumulated so Partial Mode continuations can echo the encrypted blobs back. Mirrors kimi-code commit `cd0d4a1d3` (kimi-code #3735).
+
 ## [1.11.16] - 2026-09-14
 
 ### Fixed
