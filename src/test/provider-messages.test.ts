@@ -140,7 +140,7 @@ suite('convertMessages', () => {
         // The text fallback (used while the proposed thinking part is
         // unavailable) is plain markdown, so VS Code replays it on later turns;
         // it must not reach the model as visible assistant text, where it would
-        // inflate the request body against the 2 MiB cap.
+        // inflate the request body on every later turn.
         const messages = [
             vscode.LanguageModelChatMessage.User('first'),
             vscode.LanguageModelChatMessage.Assistant([
@@ -177,7 +177,7 @@ suite('convertMessages', () => {
 
     test('truncates oversized tool results with a marker', () => {
         // Copilot Chat does not cap tool output; a runaway result must not push
-        // the request body into the 2 MiB API cap (kimi-code commit 4b044926e).
+        // the request body into the API's 100 MiB body cap (kimi-code commit 4b044926e).
         const bigOutput = 'x'.repeat(MAX_TOOL_RESULT_CHARS + 5000);
         const messages = [
             vscode.LanguageModelChatMessage.Assistant([

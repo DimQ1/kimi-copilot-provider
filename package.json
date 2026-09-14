@@ -2,7 +2,7 @@
   "name": "kimi-copilot-provider",
   "displayName": "Kimi Copilot Provider",
   "description": "Use Kimi K3 and K2.x models in GitHub Copilot Chat — Thinking/reasoning display, vision, tool calling, zero config. 🎁 New to Kimi? Subscribe via referral and we both get up to 1-Year Membership Credits: https://kimi-bot.com/activities/viral-referral/share?scenario=subscribe&from=share_poster&invitation_code=ZKH245",
-  "version": "1.11.15",
+  "version": "1.11.16",
   "publisher": "kimi-ext",
   "license": "MIT",
   "icon": "icon.png",
@@ -236,7 +236,7 @@
               "transliterate": {
                 "type": "boolean",
                 "default": false,
-                "description": "Transliterate Cyrillic text in requests to Latin before sending. Roughly halves the request body for Cyrillic-heavy chats (the API caps bodies at 2 MiB) without quality loss — K3 understands transliterated Russian. Overrides the global kimiCopilot.transliterate."
+                "description": "Transliterate Cyrillic text in requests to Latin before sending. Roughly halves the request body for Cyrillic-heavy chats (the API caps bodies at 100 MiB) without quality loss — K3 understands transliterated Russian. Overrides the global kimiCopilot.transliterate."
               },
               "transliterateSystemPrompt": {
                 "type": "string",
@@ -315,7 +315,7 @@
         "kimiCopilot.transliterate": {
           "type": "boolean",
           "default": false,
-          "description": "Transliterate Cyrillic text in requests to Latin before sending. Roughly halves the request body for Cyrillic-heavy chats (the API caps bodies at 2 MiB) without quality loss — K3 understands transliterated Russian and still answers in Russian. Can be overridden per model via kimiCopilot.modelConfigs.<model>.transliterate."
+          "description": "Transliterate Cyrillic text in requests to Latin before sending. Roughly halves the request body for Cyrillic-heavy chats (the API caps bodies at 100 MiB) without quality loss — K3 understands transliterated Russian and still answers in Russian. Can be overridden per model via kimiCopilot.modelConfigs.<model>.transliterate."
         },
         "kimiCopilot.transliterateSystemPrompt": {
           "type": "string",

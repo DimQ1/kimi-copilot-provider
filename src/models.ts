@@ -12,7 +12,7 @@ export const MODELS: ModelDefinition[] = [
 		name: 'Kimi K3',
 		family: 'kimi',
 		version: 'kimi-k3',
-		detail: 'Flagship model (1M context on Allegretto+, 512K default; requests are limited only by the 2 MiB body cap, native vision, reasoning effort)',
+		detail: 'Flagship model (1M context on Allegretto+, 512K default; requests are limited only by the model token limit, native vision, reasoning effort)',
 		// Report the full session window so the Chat "Session Info" popover
 		// shows the real context size (VS Code renders maxInputTokens +
 		// maxOutputTokens as the denominator). The /models catalog overwrites
@@ -36,8 +36,8 @@ export const MODELS: ModelDefinition[] = [
 		priceCategory: 'medium',
 		// Live API probing (2026-07-20) showed there is NO fixed per-request
 		// token cap below the context window: a 1M-token prompt was accepted.
-		// The only hard per-request stop is the 2 MiB body limit, enforced
-		// separately by the context tracker. Keep the token cap equal to the
+		// The only hard per-request stop is the model's token limit; the 100 MiB
+		// body guard is separate. Keep the token cap equal to the
 		// largest session window so it never blocks a request the API would
 		// have accepted.
 		singleRequestLimit: 1048576,

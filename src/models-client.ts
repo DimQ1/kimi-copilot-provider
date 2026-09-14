@@ -245,7 +245,7 @@ export function applyServerModels(
 		if (local.singleRequestLimit !== undefined) {
 			// No fixed per-request token cap below the context window: the
 			// cap follows the subscription window and only shrinks when the
-			// server window is smaller. The 2 MiB body cap is the real stop.
+			// server window is smaller. The model's token limit is the real stop.
 			next.singleRequestLimit = Math.min(local.singleRequestLimit, server.contextLength);
 		}
 

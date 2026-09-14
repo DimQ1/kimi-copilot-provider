@@ -23,11 +23,11 @@ Rules:
 
 ## Supported Models
 
-K3 uses `kimi-k3`, up to 1M context, `max_completion_tokens`, and `reasoning_effort`. It always has thinking enabled, omits K2.x fixed sampling parameters, and accepts image data as base64 content parts. Live probing (2026-07-20) confirmed the API accepts a full 1M-token prompt on higher tiers — there is NO fixed per-request token cap below the context window. The only hard per-request stop is the **2 MiB request body limit** (no gzip/brotli support), which the context tracker enforces as a byte guard.
+K3 uses `kimi-k3`, up to 1M context, `max_completion_tokens`, and `reasoning_effort`. It always has thinking enabled, omits K2.x fixed sampling parameters, and accepts image data as base64 content parts. Live probing (2026-07-20) confirmed the API accepts a full 1M-token prompt on higher tiers — there is NO fixed per-request token cap below the context window. The only hard per-request token stop is the model context window. The API's edge additionally rejects request bodies above **100 MiB** with HTTP 413 (no gzip/brotli support), which the context tracker enforces as a byte guard — live probing (2026-09-14) measured the boundary exactly: 104,857,600 bytes → 200, 104,857,601 bytes → 413. In practice the token limit binds long before the byte cap; the guard exists for byte-heavy, token-light payloads such as base64 images.
 
 | Picker ID | API Model | Context | Notes |
 |---|---|---|---|
-| `kimi-k3` | `k3` | 1M (512K fallback before the /models catalog loads) | Native vision, tool calling, reasoning effort; **limited only by the 2 MiB request body** |
+| `kimi-k3` | `k3` | 1M (512K fallback before the /models catalog loads) | Native vision, tool calling, reasoning effort; **limited only by the model token limit** |
 | `kimi-k3-256k` | `k3-256k` | 256K | K3 in a 256K window, cheaper token consumption; reasoning effort |
 | `kimi-k2.8` | `kimi-for-coding` | 1M (server catalog) | **Default.** K2.8 Preview — the `kimi-for-coding` alias serves it since 2026-09 (it used to serve K2.7 Code); native vision, reasoning effort low / high / max, `requestPolicy: 'k3'` |
 | `kimi-k2.7-code-highspeed` | `kimi-for-coding-highspeed` | 256K | Faster output (~180 T/s) |
@@ -100,7 +100,7 @@ Precedence: per-model config > global setting > hard-coded model default.
 
 ### Transliterate optimizer (v1.8.0+)
 
-`kimiCopilot.modelConfigs.<model>.transliterate: true` transliterates Cyrillic request content to Latin before sending (in `provider-class.ts` after `convertMessages`, before the context estimator). Measured effect: 5.3 → 2.7 bytes/token, ~2× smaller request bodies for Cyrillic-heavy chats — delays hitting the 2 MiB body cap. K3 answers in Russian anyway. Implementation: `src/transliterate.ts` (GOST-style mapping, fast-path skips pure-ASCII, images/tool ids/names untouched). Default: off.
+`kimiCopilot.modelConfigs.<model>.transliterate: true` transliterates Cyrillic request content to Latin before sending (in `provider-class.ts` after `convertMessages`, before the context estimator). Measured effect: 5.3 → 2.7 bytes/token, ~2× smaller request bodies for Cyrillic-heavy chats — delays hitting the model token limit. K3 answers in Russian anyway. Implementation: `src/transliterate.ts` (GOST-style mapping, fast-path skips pure-ASCII, images/tool ids/names untouched). Default: off.
 
 ## K2.7 API Constraints
 

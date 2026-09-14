@@ -52,7 +52,7 @@ const THINKING_BLOCK_FENCE = '\n---\n';
  * The fallback block is ordinary text, so VS Code keeps it inside the
  * assistant message and hands it back on later turns: the model would read its
  * own chain of thought as visible conversation text, and the request body
- * grows against the API's 2 MiB cap. Only assistant text can contain such a
+ * grows with every replayed turn. Only assistant text can contain such a
  * block (the provider never emits one for user or tool messages), so callers
  * apply this there.
  *

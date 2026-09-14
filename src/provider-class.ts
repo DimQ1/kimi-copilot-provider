@@ -442,7 +442,7 @@ export class KimiChatProvider implements vscode.LanguageModelChatProvider {
             });
             const estimate = tracker.estimate(normalizedMessages, tools);
             this.outputChannel.info(
-                `Context estimate: ~${estimate.tokens.toLocaleString('en-US')} / ${estimate.limit.toLocaleString('en-US')} tokens (${Math.round(estimate.ratio * 100)}%), per-request cap ${tracker.getRequestLimit().toLocaleString('en-US')}, body ~${formatBytes(estimate.bodyBytes)} / 2 MiB (${Math.round(estimate.byteRatio * 100)}%)`,
+                `Context estimate: ~${estimate.tokens.toLocaleString('en-US')} / ${estimate.limit.toLocaleString('en-US')} tokens (${Math.round(estimate.ratio * 100)}%), per-request cap ${tracker.getRequestLimit().toLocaleString('en-US')}, body ~${formatBytes(estimate.bodyBytes)} / ${formatBytes(DEFAULT_MAX_BODY_BYTES)} (${Math.round(estimate.byteRatio * 100)}%)`,
             );
             try {
                 tracker.check(normalizedMessages, tools);

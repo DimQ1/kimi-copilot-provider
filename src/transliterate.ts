@@ -7,9 +7,9 @@ import type { KimiMessage } from './types';
 // Cyrillic text weighs ~5.3 bytes/token while its Latin transliteration
 // weighs ~2.7 bytes/token — roughly a 2× reduction of the request body,
 // with no measurable quality loss (K3 understands transliterated Russian
-// and answers in Russian). Because the Kimi Code API hard-caps the
-// request body at 2 MiB, transliteration almost doubles the effective
-// context for Cyrillic-heavy chats.
+// and answers in Russian). The model's token limit, not the API's 100 MiB
+// body cap, is what bounds a Cyrillic-heavy chat, so transliteration buys
+// bandwidth and quota rather than extra context.
 //
 // Enabled per model via `kimiCopilot.modelConfigs`: { "kimi-k3": {
 // "transliterate": true } }.

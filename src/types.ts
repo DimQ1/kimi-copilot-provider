@@ -182,7 +182,7 @@ export interface ModelConfigOverride {
 	 * When true, transliterate Cyrillic text in the request to Latin before
 	 * sending. Roughly halves the request body bytes for Cyrillic-heavy
 	 * chats (measured 5.3 → 2.7 bytes/token), which matters because the
-	 * Kimi Code API caps the request body at 2 MiB. Default: off.
+	 * Kimi Code API caps the request body at 100 MiB. Default: off.
 	 */
 	transliterate?: boolean;
 	/**

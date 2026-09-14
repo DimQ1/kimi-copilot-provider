@@ -14,7 +14,7 @@
 | Коммит | Изменение | Почему полезно | Приоритет |
 |---|---|---|---|
 | `8f2c60b32` | feat(agent-core-v2): support `openai_responses` protocol for kimi provider — зарегистрирована вторая provider-definition `kimi` поверх `openai_responses` (новый `kimiResponsesTrait`), `ProviderTypeSchema` дополнен `openai_responses`, в модельной схеме появилось поле `protocol: z.enum(['anthropic', 'openai_responses'])` | Kimi API теперь официально доступен через OpenAI Responses API (не только Chat Completions). Провайдер использует только Chat Completions (`src/api-client.ts`); Responses API — потенциальный путь для stateful-диалогов/server-side reasoning, стоит отслеживать и оценить | medium |
-| `4b044926e` | fix(agent-core-v2): spill oversized tool outputs — единая точка усечения tool-результатов (50k char бюджет на контекст модели), большие выводы выносятся в spill-файлы, в контекст идёт pointer + bounded preview | Принцип применим к провайдеру: tool-результаты из Copilot Chat могут быть огромными и быстро приближать запрос к 2 MiB body-лимиту. В `src/context-tracker.ts`/`src/provider-helpers.ts` стоит рассмотреть бюджет на размер tool-результатов (обрезка с маркером) до отправки | medium |
+| `4b044926e` | fix(agent-core-v2): spill oversized tool outputs — единая точка усечения tool-результатов (50k char бюджет на контекст модели), большие выводы выносятся в spill-файлы, в контекст идёт pointer + bounded preview | Принцип применим к провайдеру: tool-результаты из Copilot Chat могут быть огромными и быстро приближать запрос к 100 MiB body-лимиту. В `src/context-tracker.ts`/`src/provider-helpers.ts` стоит рассмотреть бюджет на размер tool-результатов (обрезка с маркером) до отправки | medium |
 | `e6a302b31` | feat(agent-core-v2): `KIMI_CODE_INFINITE_RETRY` — бесконечный retry LLM-запросов с honour Retry-After, abort во время backoff работает, context overflow исключён из infinite retry (детерминированная ошибка) | Подтверждает паттерн: abort должен пробивать backoff-ожидания, а context overflow — не retryable. Проверить в `src/api-client.ts`/`src/retry-policy.ts`, что ожидание Retry-After отменяется CancellationToken и что overflow-ошибки не уходят в retry-бюджет | low |
 | `74d9bd132` | fix(mcp): send content or structuredContent to the model, never both — итоговая политика: content выигрывает всегда, structuredContent передаётся только при пустом content (никаких size-эвристик — «нет надёжного сигнала, что structured богаче») | Если провайдер когда-либо будет форвардить MCP-результаты, дублирование content+structuredContent удваивает токены. Сейчас MCP-инструменты выполняет Copilot — напрямую неприменимо, но полезно как reference-политика сериализации tool output | low |
 
@@ -47,7 +47,7 @@
 | Коммит | Изменение | Вопрос |
 |---|---|---|
 | `8f2c60b32` | `openai_responses` для kimi | Провайдер работает только через Chat Completions. Оставить как есть (Responses API только для OAuth-catalog моделей в kimi-code и не подтверждён для `api.kimi.com/coding/v1`), или добавить экспериментальную поддержку Responses API? Риск: неподдерживаемый endpoint на coding-тарифе |
-| `4b044926e` | Бюджет 50k chars на tool-результат | Добавить ли в провайдер обрезку oversized tool-результатов (с маркером усечения) до сборки запроса? Copilot Chat сам не ограничивает размер tool output — большой вывод может упереться в 2 MiB body-лимит. Риск: потеря хвоста tool-вывода, который мог быть нужен модели |
+| `4b044926e` | Бюджет 50k chars на tool-результат | Добавить ли в провайдер обрезку oversized tool-результатов (с маркером усечения) до сборки запроса? Copilot Chat сам не ограничивает размер tool output — большой вывод может упереться в 100 MiB body-лимит. Риск: потеря хвоста tool-вывода, который мог быть нужен модели |
 
 ### 📋 План внедрения
 1. (по решению) `src/api-client.ts` + `src/retry-policy.ts` → проверить, что backoff-ожидание Retry-After прерывается CancellationToken (паттерн из `e6a302b31`), а context-overflow ошибки не retryable → риск: изменение поведения отмены → проверить `src/test/provider-retry.test.ts`.
@@ -210,7 +210,7 @@
 | `f79fde2b9` | feat(node-sdk): миграция поверхности SDK на agent-core-v2 (#2262) | Внутренняя архитектура SDK |
 | `d88b3775c` | fix(agent-core-v2): учёт отклонённых валидацией tool-вызовов в repeat breaker (#2317) | Логика движка агента (защита от зацикливания tool calls); в VS Code tool-цикл ведёт Copilot Chat, а не провайдер |
 | `de0ba9d06` | fix(agent-core): то же исправление для v1-движка (#2313) | Аналогично — внутренняя логика движка |
-| `d03a4886f` | feat(server): снятие лимита 50 MiB на загрузку файлов, стриминг на диск (#2312) | Файловые аплоады kap-server, не chat API; на наш 2 MiB request-body лимит не влияет |
+| `d03a4886f` | feat(server): снятие лимита 50 MiB на загрузку файлов, стриминг на диск (#2312) | Файловые аплоады kap-server, не chat API; на наш 100 MiB request-body лимит не влияет |
 | `b0f43aea2` | feat(oauth): структурированные строки managed-usage (#2300) | OAuth/биллинг kimi-code CLI; провайдер аутентифицируется напрямую через `sk-kimi-` ключ |
 
 ### ❓ Требует решения пользователя

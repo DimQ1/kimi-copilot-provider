@@ -427,7 +427,7 @@ Provider.oauth     → oauth + oauthProviderKey
 | **Retry-логика** | Уровень kosong (AbortError guard) | Уровень api-client (429/5xx) | ≈ |
 | **Обработка ошибок** | Typed APIStatusError + Error2 codes | Chain of Responsibility + LanguageModelError | ≈ |
 | **Контекст-трекинг** | На уровне движка (compaction) | SessionContextTracker + авто-compact | ≈ |
-| **Body size guard (2 MiB)** | Нет явного (на уровне движка) | Есть (context-tracker) | ✅ |
+| **Body size guard (100 MiB)** | Нет явного (на уровне движка) | Есть (context-tracker) | ✅ |
 | **Видео-загрузка** | `KimiFiles.uploadVideo()` | Отсутствует | ❌ |
 | **Request Policy (K2/K3)** | Protocol traits (декларативно) | Strategy pattern (явно) | ≈ |
 | **Tool call ID санитизация** | Обрезка до 64 символов | Отсутствует | ❌ |
@@ -472,7 +472,7 @@ kimi-code может отправлять предыдущий reasoning обр�
 ### 6.3. Уникальные возможности kimi-copilot-provider
 
 - **Транслитерация кириллицы** — уникальная функция, снижающая размер тела запроса для русскоязычных пользователей (~2× меньше байт)
-- **2 MiB body guard** — явная проверка размера тела запроса, отсутствующая в kimi-code на уровне провайдера
+- **100 MiB body guard** — явная проверка размера тела запроса (измеренный порог транспорта: 104 857 600 байт проходит, на байт больше — HTTP 413), отсутствующая в kimi-code на уровне провайдера
 - **Авто-compact** — интеграция с `/compact` командой Copilot Chat
 - **VS Code модель-пикер интеграция** — `isBYOK`, `isUserSelectable`, pricing metadata для UI
 

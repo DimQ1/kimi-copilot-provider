@@ -265,7 +265,7 @@ export const MAX_IMAGE_PAYLOAD_BYTES = Math.floor(DEFAULT_MAX_BODY_BYTES * 0.75)
 /**
  * Per-tool-result character budget. Copilot Chat does not cap tool output, so
  * a single runaway result (build log, test dump, huge file read) can push the
- * request body straight into the 2 MiB API cap. Truncating with a marker keeps
+ * request body into the 100 MiB API body cap. Truncating with a marker keeps
  * the head of the output — usually enough for the model to continue — and
  * mirrors kimi-code's unified tool-result budget (commit 4b044926e: 50k chars
  * per tool result at the single model-context decision point).

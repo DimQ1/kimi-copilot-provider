@@ -16,9 +16,11 @@ export interface ContextEstimate {
 	/** Human readable status: ok, warning, critical, exceeded. */
 	status: 'ok' | 'warning' | 'critical' | 'exceeded';
 	/**
-	 * Estimated request body size in bytes (UTF-8 JSON). The Kimi Code API
-	 * rejects bodies above 2 MiB regardless of token count — this matters
-	 * for non-Latin text, where a token can weigh 2-3 bytes.
+	 * Estimated request body size in bytes (UTF-8 JSON). The Kimi Code API's
+	 * edge rejects bodies above {@link DEFAULT_MAX_BODY_BYTES} with HTTP 413
+	 * before the model sees them. This matters for non-Latin text, where a
+	 * token can weigh 2-3 bytes, and for base64 images, which add bytes
+	 * without adding matching tokens.
 	 */
 	bodyBytes: number;
 	/** 0..1 ratio of bodyBytes to the byte limit. */
@@ -48,15 +50,25 @@ export interface SessionContextTrackerOptions {
 	 */
 	plan?: string;
 	/**
-	 * Hard request-body byte limit (default 2 MiB, the Kimi Code API cap).
-	 * Bodies above this are rejected with HTTP 400 even when the token count
-	 * fits the context window — see kimi_api_research.md.
+	 * Hard request-body byte limit (default {@link DEFAULT_MAX_BODY_BYTES},
+	 * the API's measured transport cap). Bodies above it are rejected with
+	 * HTTP 413 even when the token count fits the context window.
 	 */
 	maxBodyBytes?: number;
 }
 
-/** Kimi Code API request body cap: 2 MiB (confirmed by live probing). */
-export const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024;
+/**
+ * Kimi Code API transport cap: 100 MiB. Live probing (2026-09-14) against
+ * POST /coding/v1/chat/completions measured the exact boundary — a body of
+ * 104,857,600 bytes is answered with 200, 104,857,601 bytes with
+ * "413 Request Entity Too Large" (an nginx page, before the model runs).
+ *
+ * The model's token limit (`context_length` from GET /models) is the binding
+ * constraint in practice: any text body near this cap is already far past it.
+ * This byte guard exists for payloads that are heavy in bytes without being
+ * heavy in tokens — base64 images above all.
+ */
+export const DEFAULT_MAX_BODY_BYTES = 100 * 1024 * 1024;
 
 /**
  * Estimates the token count for a Kimi message.
@@ -132,7 +144,7 @@ export class SessionContextTracker {
 	/**
 	 * Returns the hard per-request token cap (prompt + history + files).
 	 * Live API probing showed no fixed token cap below the context window —
-	 * the only hard stop is the 2 MiB request body. The cap therefore equals
+	 * the only hard stop is the model's token limit. The cap therefore equals
 	 * the session window and never exceeds it.
 	 */
 	getRequestLimit(): number {
@@ -178,7 +190,7 @@ export class SessionContextTracker {
 	 * Two distinct limits are enforced:
 	 * - the session context window (estimate.status) — start a new chat;
 	 * - the per-request token cap ({@link getRequestLimit}), which follows
-	 *   the session window. The true hard stop is the 2 MiB body limit.
+	 *   the session window. The true hard stop is the model's token limit.
 	 */
 	check(messages: KimiMessage[], tools?: KimiTool[]): ContextEstimate {
 		const estimate = this.estimate(messages, tools);
@@ -187,7 +199,7 @@ export class SessionContextTracker {
 
 		if (estimate.bodyBytes >= maxBytes) {
 			throw new vscode.LanguageModelError(
-				`Kimi request-size limit exceeded: the request body is ~${formatBytes(estimate.bodyBytes)}, but the API rejects bodies above ${formatBytes(maxBytes)} (Cloudflare cap, compression not supported).\n\nStart a new chat session, run "/compact", or remove files from the context.`,
+				`Kimi request-size limit exceeded: the request body is ~${formatBytes(estimate.bodyBytes)}, but the API rejects bodies above ${formatBytes(maxBytes)} with HTTP 413 (compression is not supported).\n\nStart a new chat session, run "/compact", or remove files from the context.`,
 			);
 		}
 
@@ -216,7 +228,7 @@ export class SessionContextTracker {
  * Estimates the UTF-8 byte size of the JSON request body for these messages.
  * Uses Buffer.byteLength on the serialized message contents rather than the
  * raw character count, because CJK/Cyrillic characters weigh 2-3 bytes each
- * and the API's hard cap (2 MiB) is on BYTES, not characters.
+ * and the API's hard cap (100 MiB) is on BYTES, not characters.
  * Includes a fixed overhead for JSON structure, the model field and tools.
  */
 export function estimateRequestBodyBytes(messages: KimiMessage[], tools?: KimiTool[]): number {

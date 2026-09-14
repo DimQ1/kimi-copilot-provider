@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.16] - 2026-09-14
+
+### Fixed
+
+- **The request-body byte guard no longer refuses bodies the API accepts**: it was hard-coded to 2 MiB, but live probing of `POST /coding/v1/chat/completions` (2026-09-14) shows the API's edge accepts a body of exactly 100 MiB — 104,857,600 bytes returns 200, one byte more returns `413 Request Entity Too Large` before the model runs. The guard now uses that measured cap, so 8 MiB bodies that the API answers with 200 are no longer blocked locally. The model's token limit stays the binding constraint; the byte guard only catches byte-heavy, token-light payloads such as base64 images.
+
 ## [1.11.15] - 2026-09-14
 
 ### Changed

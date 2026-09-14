@@ -192,7 +192,7 @@ suite('SessionContextTracker', () => {
 		assert.ok(estimate.tokens >= 1024 + 4 + 4);
 	});
 
-	suite('request body byte limit (2 MiB API cap)', () => {
+	suite('request body byte limit (100 MiB API cap)', () => {
 		test('estimateRequestBodyBytes counts UTF-8 bytes, not characters', () => {
 			// '你' is 1 char but 3 bytes in UTF-8 — the API cap is on bytes.
 			const ascii = estimateRequestBodyBytes([{ role: 'user', content: 'a'.repeat(100) }]);
@@ -201,32 +201,42 @@ suite('SessionContextTracker', () => {
 			assert.strictEqual(cjk - ascii, 200);
 		});
 
-		test('exceeded when body crosses the byte cap while tokens fit', () => {
+		test('the cap is the live-probed 100 MiB transport limit', () => {
+			// POST /coding/v1/chat/completions: 104,857,600 bytes → 200,
+			// 104,857,601 bytes → 413.
+			assert.strictEqual(DEFAULT_MAX_BODY_BYTES, 100 * 1024 * 1024);
+		});
+
+		test('an 8 MiB body passes the guard while tokens fit', () => {
+			// The API answers 200 for this body, so the old 2 MiB guard was
+			// refusing requests the API accepts.
 			const tracker = new SessionContextTracker({
-				maxInputTokens: 1048576,
+				maxInputTokens: 10_485_760,
 				warningThreshold: 0.8,
 				errorThreshold: 0.95,
 			});
-			// 3-byte chars: 700_000 chars ≈ 2.1 MB body, but only ~200K tokens.
-			const big = '你'.repeat(700_000);
+			const big = 'a'.repeat(8 * 1024 * 1024);
 			const estimate = tracker.estimate([{ role: 'user', content: big }]);
-			assert.ok(estimate.bodyBytes >= DEFAULT_MAX_BODY_BYTES);
-			assert.strictEqual(estimate.status, 'exceeded');
-			assert.throws(
-				() => tracker.check([{ role: 'user', content: big }]),
-				(err: Error) => err.message.includes('request-size limit'),
-			);
+			assert.ok(estimate.bodyBytes >= 8 * 1024 * 1024, `bodyBytes=${estimate.bodyBytes}`);
+			assert.ok(estimate.bodyBytes < DEFAULT_MAX_BODY_BYTES);
+			assert.strictEqual(estimate.status, 'ok');
+			tracker.check([{ role: 'user', content: big }]);
 		});
 
-		test('byte limit is overridable', () => {
+		test('byte limit is overridable and blocks oversized bodies', () => {
 			const tracker = new SessionContextTracker({
 				maxInputTokens: 1048576,
 				warningThreshold: 0.8,
 				errorThreshold: 0.95,
 				maxBodyBytes: 1024,
 			});
-			const estimate = tracker.estimate([{ role: 'user', content: 'a'.repeat(2000) }]);
+			const big = 'a'.repeat(2000);
+			const estimate = tracker.estimate([{ role: 'user', content: big }]);
 			assert.strictEqual(estimate.status, 'exceeded');
+			assert.throws(
+				() => tracker.check([{ role: 'user', content: big }]),
+				(err: Error) => err.message.includes('request-size limit'),
+			);
 		});
 
 		test('estimate includes bodyBytes and byteRatio', () => {
