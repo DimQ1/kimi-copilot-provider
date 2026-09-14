@@ -129,42 +129,56 @@ export class UsageTracker implements vscode.Disposable {
 	}
 
 	/**
-	 * Markdown for the status bar tooltip — the same figures as the usage panel,
-	 * so the information window sits in the bottom-left corner where the item is.
-	 * Markdown hard breaks are two trailing spaces plus a newline.
+	 * Markdown card for the status bar tooltip. The item sits in the
+	 * bottom-right corner, so hovering it shows the figures there, and the
+	 * command links at the bottom act as buttons (they require a trusted
+	 * MarkdownString). Hard breaks are two trailing spaces plus a newline.
 	 */
 	getStatusBarMarkdown(): string {
-		const lines: string[] = ['**Kimi Copilot**'];
+		const lines: string[] = ['**Kimi Copilot usage**', ''];
 
 		const context = this.contextStats;
-		if (context && context.limit > 0) {
-			lines.push(
-				`Context **${String(Math.round(context.ratio * 100))}%** — ${context.tokens.toLocaleString('en-US')} / ${context.limit.toLocaleString('en-US')} tokens`,
-			);
-		}
+		lines.push('**Session**  ');
+		lines.push(
+			context && context.limit > 0
+				? `$(graph) Context window — ${String(Math.round(context.ratio * 100))}% · ${context.tokens.toLocaleString('en-US')} / ${context.limit.toLocaleString('en-US')} tokens`
+				: '$(graph) Context window — no estimate yet',
+		);
+		lines.push('');
 
+		lines.push('**Plan quota**  ');
 		const summary = this.quota?.summary;
+		const limitedRows = (this.quota?.limits ?? []).filter((row) => row.limit > 0);
 		if (summary && summary.limit > 0) {
-			const reset = summary.resetHint ? ` · ${summary.resetHint}` : '';
-			lines.push(`Plan quota **${String(this.percentOf(summary))}%** — ${this.usedAndLeft(summary)}${reset}`);
+			lines.push(
+				`$(graph) **Kimi Code quota ${String(this.percentOf(summary))}%** — ${this.usedAndLeft(summary)}  `,
+			);
+			if (summary.resetHint) {
+				lines.push(`${summary.resetHint}  `);
+			}
 		}
-		for (const row of this.quota?.limits ?? []) {
-			if (row.limit <= 0) continue;
-			const reset = row.resetHint ? ` · ${row.resetHint}` : '';
-			lines.push(`${row.label} **${String(this.percentOf(row))}%** — ${this.usedAndLeft(row)}${reset}`);
+		for (const row of limitedRows) {
+			lines.push(`$(graph) **${row.label} ${String(this.percentOf(row))}%** — ${this.usedAndLeft(row)}  `);
+			if (row.resetHint) {
+				lines.push(`${row.resetHint}  `);
+			}
 		}
+		if ((!summary || summary.limit <= 0) && limitedRows.length === 0) {
+			lines.push(this.quotaError ? `$(warning) ${this.quotaError}` : 'No quota data yet — use Refresh');
+		}
+		lines.push('');
 
 		const stats = this.stats;
+		lines.push('**Local stats**  ');
 		lines.push(
-			`Local stats ${stats.requestCount.toLocaleString('en-US')} requests · ${stats.totalTokens.toLocaleString('en-US')} tokens (${stats.cachedTokens.toLocaleString('en-US')} cached)`,
+			`${stats.requestCount.toLocaleString('en-US')} requests · ${stats.totalTokens.toLocaleString('en-US')} tokens (${stats.cachedTokens.toLocaleString('en-US')} cached)`,
 		);
-		if (this.quotaError) {
-			lines.push(`$(warning) ${this.quotaError}`);
-		}
+		lines.push('', '---');
+		lines.push(
+			'[Open details](command:kimi-copilot.showUsageStats) · [Refresh](command:kimi-copilot.refreshQuota) · [Kimi console](command:kimi-copilot.openKimiConsole)',
+		);
 
-		lines.push('');
-		lines.push('_Click for the full usage panel._');
-		return lines.join('  \n');
+		return lines.join('\n');
 	}
 
 	private getQuotaOrTokenSummary(): string {

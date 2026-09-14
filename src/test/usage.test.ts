@@ -144,7 +144,7 @@ suite('UsageTracker', () => {
 		assert.strictEqual(tracker.getContextStats(), null);
 	});
 
-	test('getStatusBarMarkdown lists context, quota rows and local stats', () => {
+	test('getStatusBarMarkdown builds the tooltip card with sections and buttons', () => {
 		const tracker = new UsageTracker(memento);
 		tracker.recordUsage({ prompt_tokens: 10, completion_tokens: 20, total_tokens: 30, cached_tokens: 5 });
 		tracker.setContextStats({ tokens: 4096, limit: 1_048_576, ratio: 0.0039, status: 'ok' });
@@ -155,12 +155,26 @@ suite('UsageTracker', () => {
 		});
 
 		const markdown = tracker.getStatusBarMarkdown();
-		assert.ok(markdown.includes('Context **0%**'), markdown);
-		assert.ok(markdown.includes('Plan quota **41%**'), markdown);
+		assert.ok(markdown.includes('**Session**'), markdown);
+		assert.ok(markdown.includes('Context window — 0%'), markdown);
+		assert.ok(markdown.includes('**Plan quota**'), markdown);
+		assert.ok(markdown.includes('Kimi Code quota 41%'), markdown);
 		assert.ok(markdown.includes('resets in 6d (Sep 21, 09:41)'), markdown);
-		assert.ok(markdown.includes('5h limit **3%**'), markdown);
-		assert.ok(markdown.includes('resets in 26m'), markdown);
+		assert.ok(markdown.includes('5h limit 3%'), markdown);
+		assert.ok(markdown.includes('**Local stats**'), markdown);
 		assert.ok(markdown.includes('1 requests'), markdown);
+		// The bottom row is the button strip: command links, one per action.
+		assert.ok(markdown.includes('[Open details](command:kimi-copilot.showUsageStats)'), markdown);
+		assert.ok(markdown.includes('[Refresh](command:kimi-copilot.refreshQuota)'), markdown);
+		assert.ok(markdown.includes('[Kimi console](command:kimi-copilot.openKimiConsole)'), markdown);
+	});
+
+	test('getStatusBarMarkdown says so when there is nothing to show yet', () => {
+		const tracker = new UsageTracker(memento);
+		const markdown = tracker.getStatusBarMarkdown();
+		assert.ok(markdown.includes('no estimate yet'), markdown);
+		assert.ok(markdown.includes('No quota data yet'), markdown);
+		assert.ok(!markdown.includes('undefined'), markdown);
 	});
 
 	test('getHighestQuotaUsage returns the highest ratio', () => {

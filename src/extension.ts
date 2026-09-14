@@ -39,16 +39,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.StatusBarAlignment.Right,
         100,
     );
+    const buildUsageTooltip = (): vscode.MarkdownString => {
+        const tooltip = new vscode.MarkdownString(usageTracker.getStatusBarMarkdown(), true);
+        // The tooltip's command links are its buttons; they only work when the
+        // markdown is trusted.
+        tooltip.isTrusted = true;
+        return tooltip;
+    };
     statusBar.command = 'kimi-copilot.showUsagePopup';
     statusBar.text = usageTracker.getStatusBarText();
-    statusBar.tooltip = new vscode.MarkdownString(usageTracker.getStatusBarMarkdown(), true);
+    statusBar.tooltip = buildUsageTooltip();
     statusBar.show();
     context.subscriptions.push(statusBar);
 
     context.subscriptions.push(
         usageTracker.onDidChange(() => {
             statusBar.text = usageTracker.getStatusBarText();
-            statusBar.tooltip = new vscode.MarkdownString(usageTracker.getStatusBarMarkdown(), true);
+            statusBar.tooltip = buildUsageTooltip();
         }),
     );
 

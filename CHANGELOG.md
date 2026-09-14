@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The status bar tooltip is now a proper card**: it opens with the Session row, lists every plan quota row with its reset hint (dates for day-scale windows), shows the local totals, and ends with a row of clickable actions — Open details, Refresh, Kimi console — so the whole picture is readable from the bottom-right corner without opening the picker. The links are command links, which is why the tooltip is now marked trusted.
+
 ## [1.11.13] - 2026-09-14
 
 ### Fixed
